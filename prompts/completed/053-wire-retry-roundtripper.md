@@ -1,5 +1,12 @@
 ---
-status: draft
+status: completed
+summary: Wrapped the prcomment GitHub client's transport in the shared rate-limit retry round tripper via a new wrapRetryTransport helper, bumped bborbe/http to v1.28.1, added Ginkgo tests and a changelog entry.
+execution_id: atc-retry-exec-053-wire-retry-roundtripper
+dark-factory-version: v0.198.17
+created: "2026-11-28T12:59:44Z"
+queued: "2026-11-28T12:59:44Z"
+started: "2026-11-28T13:01:15Z"
+completed: "2026-11-28T13:06:31Z"
 ---
 
 <summary>

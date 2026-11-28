@@ -46,6 +46,29 @@ import (
 
 const githubAPIBaseURL = "https://api.github.com"
 
+// wrapRetryTransport returns client with its transport wrapped in the shared
+// rate-limit retry round tripper. A nil transport becomes http.DefaultTransport
+// first, so the wrap cannot panic on the first request. MaxWait bounds one
+// wait, not the call: MaxAttempts (default 5) multiplies it, and one second
+// keeps the worst case short.
+func wrapRetryTransport(client *http.Client, hosts []string) *http.Client {
+	if client == nil {
+		client = &http.Client{}
+	}
+	base := client.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	client.Transport = libhttp.NewRoundTripperRetryWithBackoff(
+		base,
+		libhttp.RetryBackoffOptions{
+			RetryHosts: hosts,
+			MaxWait:    1 * time.Second,
+		},
+	)
+	return client
+}
+
 // metricsInterval is the fixed cadence of the task-age and open-task-census
 // recompute. It is a package constant, not configuration: a knob that could widen
 // or disable it would be an opt-out on the shipped behaviour.
@@ -163,7 +186,7 @@ func (a *application) Run(ctx context.Context, sentryClient libsentry.Client) er
 	currentDateTime := libtime.NewCurrentDateTime()
 
 	prCommenter := prcomment.NewPRCommenter(
-		&http.Client{Timeout: 30 * time.Second},
+		wrapRetryTransport(&http.Client{Timeout: 30 * time.Second}, []string{"api.github.com"}),
 		githubAPIBaseURL,
 		a.GitHubToken,
 	)
