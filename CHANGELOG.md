@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.38.1
 
 - fix: **the GitHub review-posting client now retries a rate-limited response instead of losing the post.** `main.wrapRetryTransport` wraps the `prcomment` client's transport in `libhttp.NewRoundTripperRetryWithBackoff` for `api.github.com`, so a `429` or rate-limiting `403` is retried with the wait the response asks for, up to five attempts, each emitting one `retry attempt=<n> status=<status> class=<class> wait=<duration>` line. `MaxWait` is capped at one second so a wait beyond it is deferred and the caller sees the real response promptly instead of blocking inside the 30-second client. The `vaultapi` client is not a GitHub client and stays unwrapped. Requires `github.com/bborbe/http` v1.28.1, which classifies a `429` with positive `X-RateLimit-Remaining` and no `Retry-After` correctly.
 
