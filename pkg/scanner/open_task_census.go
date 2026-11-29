@@ -86,9 +86,16 @@ func (v *vaultScanner) publishCensusCounts(counts map[openTaskPair]int) {
 // (phase, task_type) pair and true when the record is open, and the zero pair and
 // false when the record is terminal or the file must be skipped.
 //
-// Only "completed" and "aborted" are terminal. Every other status — including a
-// missing key, an unknown value, human_review and done — is open, because the
-// resting-phase exclusion belongs to the alert expression, not the instrument.
+// "completed", "aborted" and "hold" are terminal. Every other status —
+// including a missing key, an unknown value, human_review and done — is open,
+// because the resting-phase exclusion belongs to the alert expression, not the
+// instrument.
+//
+// "hold" is terminal here rather than in the expression because the gauge
+// carries no status label. An operator park (or a capped-idle park by the
+// sweep) is a deliberate stop; a record parked at a phase must stop counting at
+// that phase, and only the instrument can tell a held record from a running one
+// in the same (phase, task_type).
 func (v *vaultScanner) openTaskPairFromFile(
 	ctx context.Context,
 	relPath string,
@@ -108,7 +115,7 @@ func (v *vaultScanner) openTaskPairFromFile(
 // — so the single-pass recompute can share one parse between both instruments.
 func openTaskPairFromMap(fmMap map[string]interface{}) (openTaskPair, bool) {
 	status := stringField(fmMap, "status")
-	if status == "completed" || status == "aborted" {
+	if status == "completed" || status == "aborted" || status == "hold" {
 		return openTaskPair{}, false
 	}
 	// A missing or non-string phase/task_type contributes the empty string. No

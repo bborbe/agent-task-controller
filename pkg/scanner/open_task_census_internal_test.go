@@ -251,7 +251,7 @@ var _ = Describe("open task census", func() {
 		Expect(value).To(Equal(1.0))
 	})
 
-	It("excludes only completed and aborted (AC 10)", func() {
+	It("excludes completed, aborted and hold (AC 10)", func() {
 		const vault = "census-terminal"
 		files := map[string]string{
 			"completed.md": openTaskCensusRecord(
@@ -263,6 +263,11 @@ var _ = Describe("open task census", func() {
 				"status: aborted",
 				"phase: aborted-phase",
 				"task_type: aborted-type",
+			),
+			"hold.md": openTaskCensusRecord(
+				"status: hold",
+				"phase: held-phase",
+				"task_type: held-type",
 			),
 			"open.md": openTaskCensusRecord(
 				"status: in_progress",
@@ -280,6 +285,64 @@ var _ = Describe("open task census", func() {
 		Expect(ok).To(BeFalse())
 		_, ok = openTaskCensusValue(vault, "aborted-phase", "aborted-type")
 		Expect(ok).To(BeFalse())
+		_, ok = openTaskCensusValue(vault, "held-phase", "held-type")
+		Expect(ok).To(BeFalse())
+	})
+
+	It("counts an in_progress record but not a held one in the same pair", func() {
+		const vault = "census-hold-vs-in-progress"
+		files := map[string]string{
+			"hold-1.md": openTaskCensusRecord(
+				"status: hold",
+				"phase: planning",
+				"task_type: github-fleet-scan",
+			),
+			"hold-2.md": openTaskCensusRecord(
+				"status: hold",
+				"phase: planning",
+				"task_type: github-fleet-scan",
+			),
+			"running.md": openTaskCensusRecord(
+				"status: in_progress",
+				"phase: planning",
+				"task_type: github-fleet-scan",
+			),
+		}
+		v := openTaskCensusScanner(vault, files, nil)
+		v.recomputeOpenTaskCensus(ctx)
+
+		value, ok := openTaskCensusValue(vault, "planning", "github-fleet-scan")
+		Expect(ok).To(BeTrue())
+		Expect(value).To(Equal(1.0))
+	})
+
+	It("drops a pair whose only records are held", func() {
+		const vault = "census-all-held"
+		files := map[string]string{
+			"hold-1.md": openTaskCensusRecord(
+				"status: hold",
+				"phase: planning",
+				"task_type: github-fleet-scan",
+			),
+			"hold-2.md": openTaskCensusRecord(
+				"status: hold",
+				"phase: planning",
+				"task_type: github-fleet-scan",
+			),
+			"open.md": openTaskCensusRecord(
+				"status: in_progress",
+				"phase: execution",
+				"task_type: pr-review",
+			),
+		}
+		v := openTaskCensusScanner(vault, files, nil)
+		v.recomputeOpenTaskCensus(ctx)
+
+		_, ok := openTaskCensusValue(vault, "planning", "github-fleet-scan")
+		Expect(ok).To(BeFalse())
+		value, ok := openTaskCensusValue(vault, "execution", "pr-review")
+		Expect(ok).To(BeTrue())
+		Expect(value).To(Equal(1.0))
 	})
 
 	It("counts a missing and an unknown status as open (AC 11)", func() {
