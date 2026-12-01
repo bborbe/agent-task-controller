@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.38.2
 
 - fix: **the open-task census treats `status: hold` as closed, so an operator park stops paging `UnreachablePhase`.** `agent_controller_open_tasks` counted a record as open whenever its status was neither `completed` nor `aborted`, so a record parked at `status: hold` still counted at its phase and the `UnreachablePhase` join fired on a pair no executor can claim — observed 2026-11-28/29 on nukedev and nukeprod, where two hand-filed `github-fleet-scan` records at `phase: planning`, `status: hold` paged on both clusters. The exclusion belongs in the instrument rather than the alert expression because the gauge carries no `status` label: a held record is indistinguishable from a running one in the same `(phase, task_type)`. `hold` is a deliberate stop in the same sense as `completed` and `aborted`, so `openTaskPairFromMap` now returns it as terminal. The join is narrowed, not disabled — a genuinely unclaimable `in_progress` record still alerts.
 
