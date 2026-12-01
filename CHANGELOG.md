@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- fix: **the open-task census treats `status: hold` as closed, so an operator park stops paging `UnreachablePhase`.** `agent_controller_open_tasks` counted a record as open whenever its status was neither `completed` nor `aborted`, so a record parked at `status: hold` still counted at its phase and the `UnreachablePhase` join fired on a pair no executor can claim — observed 2026-11-28/29 on nukedev and nukeprod, where two hand-filed `github-fleet-scan` records at `phase: planning`, `status: hold` paged on both clusters. The exclusion belongs in the instrument rather than the alert expression because the gauge carries no `status` label: a held record is indistinguishable from a running one in the same `(phase, task_type)`. `hold` is a deliberate stop in the same sense as `completed` and `aborted`, so `openTaskPairFromMap` now returns it as terminal. The join is narrowed, not disabled — a genuinely unclaimable `in_progress` record still alerts.
+
 ## v0.38.1
 
 - fix: **the GitHub review-posting client now retries a rate-limited response instead of losing the post.** `main.wrapRetryTransport` wraps the `prcomment` client's transport in `libhttp.NewRoundTripperRetryWithBackoff` for `api.github.com`, so a `429` or rate-limiting `403` is retried with the wait the response asks for, up to five attempts, each emitting one `retry attempt=<n> status=<status> class=<class> wait=<duration>` line. `MaxWait` is capped at one second so a wait beyond it is deferred and the caller sees the real response promptly instead of blocking inside the 30-second client. The `vaultapi` client is not a GitHub client and stays unwrapped. Requires `github.com/bborbe/http` v1.28.1, which classifies a `429` with positive `X-RateLimit-Remaining` and no `Retry-After` correctly.

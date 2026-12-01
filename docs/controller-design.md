@@ -392,7 +392,7 @@ One gauge describes the open part of the board by phase and task type, scraped f
 |---|---|---|
 | `agent_controller_open_tasks` | `vault`, `phase`, `task_type` | Number of open task records in each (phase, task_type) pair for this controller's own vault. |
 
-**Open** is status neither completed nor aborted — a missing status, an unknown status, human_review and done all count. The resting-phase exclusion (human_review and done are excluded) belongs to the alert expression, not to the instrument, so the gauge never hides a resting record.
+**Open** is status neither `completed`, `aborted` nor `hold` — a missing status, an unknown status, human_review and done all count. The resting-phase exclusion (human_review and done are excluded) belongs to the alert expression, not to the instrument, so the gauge never hides a resting record. `hold` is terminal in the instrument rather than in the expression because the gauge carries no `status` label: a held record is indistinguishable from a running one in the same `(phase, task_type)`, and an operator park (or a capped-idle park by the sweep) is a deliberate stop that must stop counting at its phase.
 
 `vault` is the controller's own configured `VAULT_NAME`, passed through verbatim; the vault-api display name is not applied. `phase` and `task_type` are read from the record's frontmatter. A missing or non-string `phase` or `task_type` is published as an empty label value and the record is still counted — no normalisation, no sentinel and no filtering.
 
