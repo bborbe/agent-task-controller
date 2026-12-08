@@ -229,6 +229,49 @@ var _ = Describe("publishTaskAgeMetrics", func() {
 		Expect(taskAgeSummaryBucket(vault, metrics.TaskAgeBucketUndated)).To(Equal(0.0))
 	})
 
+	It("excludes hold records from every bucket and from the oldest age", func() {
+		const vault = "test-hold"
+		files := map[string]string{
+			"held.md": taskAgeSummaryFile(
+				"hold",
+				taskAgeSummaryQuoted("created", 240*time.Hour),
+			),
+			"in-progress.md": taskAgeSummaryFile(
+				"in_progress",
+				taskAgeSummaryQuoted("created", 48*time.Hour),
+			),
+		}
+		v := taskAgeSummaryScanner(files, nil)
+		v.publishTaskAgeMetrics(
+			ctx,
+			[]string{"held.md", "in-progress.md"},
+			taskAgeSummaryNow(),
+			vault,
+		)
+		// The 10-day held record is older than the 2-day in-progress one: if hold
+		// were still open the gauge would read 864000 and the record would land in
+		// the gt_7d bucket.
+		Expect(taskAgeSummaryOldest(vault)).To(Equal(172800.0))
+		Expect(taskAgeSummaryBucket(vault, metrics.TaskAgeBucket1d7d)).To(Equal(1.0))
+		Expect(taskAgeSummaryBucket(vault, metrics.TaskAgeBucketLt1d)).To(Equal(0.0))
+		Expect(taskAgeSummaryBucket(vault, metrics.TaskAgeBucketGt7d)).To(Equal(0.0))
+		Expect(taskAgeSummaryBucket(vault, metrics.TaskAgeBucketUndated)).To(Equal(0.0))
+	})
+
+	It("publishes a zero oldest age when every record is held", func() {
+		const vault = "test-hold-only"
+		files := map[string]string{
+			"held.md": taskAgeSummaryFile(
+				"hold",
+				taskAgeSummaryQuoted("created", 240*time.Hour),
+			),
+		}
+		v := taskAgeSummaryScanner(files, nil)
+		v.publishTaskAgeMetrics(ctx, []string{"held.md"}, taskAgeSummaryNow(), vault)
+		Expect(taskAgeSummaryOldest(vault)).To(Equal(0.0))
+		taskAgeSummaryExpectAllBucketsPresent(vault, 0)
+	})
+
 	It("publishes every bucket series even over an empty path list", func() {
 		const vault = "test-presence"
 		v := taskAgeSummaryScanner(map[string]string{}, nil)

@@ -384,18 +384,20 @@ var HealthcheckParkedProbes = promauto.NewGauge(
 	},
 )
 
-// TaskOldestAgeSeconds is the age in seconds of the oldest dated non-terminal
-// task record, labelled by vault.
+// TaskOldestAgeSeconds is the age in seconds of the oldest dated task record
+// that is neither terminal nor on hold, labelled by vault.
 //
 // It is a level, not a counter: the dedicated metrics ticker recomputes it and
 // Set()s the result, so the series falls back to 0 as soon as the last dated
 // record turns terminal. That is what makes a threshold expression alertable —
 // the alert rule in bborbe/nuke compares it against the 7-day threshold
-// `> 604800` seconds.
+// `> 604800` seconds. A record at `status: hold` is excluded: the gauge carries
+// no status label, so a deliberate operator park (or a capped-idle park by the
+// sweep) cannot be distinguished from a running record in the same series.
 var TaskOldestAgeSeconds = promauto.NewGaugeVec(
 	prometheus.GaugeOpts{
 		Name: "agent_controller_task_oldest_age_seconds",
-		Help: "Age in seconds of the oldest dated non-terminal task record, by vault.",
+		Help: "Age in seconds of the oldest dated task record that is not completed, aborted or on hold, by vault.",
 	},
 	[]string{"vault"},
 )

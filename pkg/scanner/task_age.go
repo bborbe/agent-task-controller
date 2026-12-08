@@ -28,7 +28,7 @@ var taskAgeTimestampFields = []string{"created", "created_date", "queued_at", "j
 type taskAgeState int
 
 const (
-	// taskAgeTerminal is a completed or aborted record: skipped, counted in no bucket.
+	// taskAgeTerminal is a completed, aborted or held record: skipped, counted in no bucket.
 	taskAgeTerminal taskAgeState = iota
 	// taskAgeUndated is a non-terminal record with none of the four fields parseable:
 	// counted in the undated bucket.
@@ -140,9 +140,15 @@ func taskAgeFromMap(
 // measuring it. Split out so a cache can keep the anchor and re-measure on every
 // pass: an age computed once and stored would freeze the record at the age it had
 // when it was last read, which is exactly the value the gauge exists to watch grow.
+//
+// "completed", "aborted" and "hold" are terminal. "hold" is terminal here rather
+// than in the alert expression because the gauge carries no status label: an
+// operator park (or a capped-idle park by the sweep) is a deliberate stop, and
+// only the instrument can tell a held record from a running one. This mirrors the
+// open-task census (open_task_census.go), so both instruments agree on "open".
 func taskAgeAnchorOf(fmMap map[string]interface{}) (anchor time.Time, state taskAgeState) {
 	status := stringField(fmMap, "status")
-	if status == "completed" || status == "aborted" {
+	if status == "completed" || status == "aborted" || status == "hold" {
 		return time.Time{}, taskAgeTerminal
 	}
 	for _, field := range taskAgeTimestampFields {
