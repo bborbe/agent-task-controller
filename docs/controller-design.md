@@ -352,14 +352,14 @@ Agent output may contain bare `---` lines that would corrupt YAML frontmatter bo
 
 ## Task Age Metrics
 
-Two gauges describe the non-terminal part of the board: its oldest age and its age distribution, scraped from `/metrics`. Both are **levels**, not counters: the ticker recomputes them and `Set`s the result, so a value falls back to 0 as soon as the condition clears. That is what makes a threshold expression alertable.
+Two gauges describe the open part of the board: its oldest age and its age distribution, scraped from `/metrics`. Both are **levels**, not counters: the ticker recomputes them and `Set`s the result, so a value falls back to 0 as soon as the condition clears. That is what makes a threshold expression alertable.
 
 | Series | Labels | Meaning |
 |---|---|---|
-| `agent_controller_task_oldest_age_seconds` | `vault` | Age in whole seconds of the oldest dated non-terminal record; 0 when no dated non-terminal record exists. The alert threshold is 7 days (`604800`), compared as `> 604800`. |
-| `agent_controller_task_age_bucket_tasks` | `vault`, `bucket` | Number of non-terminal records per bucket. `bucket` is a closed set of exactly four values. |
+| `agent_controller_task_oldest_age_seconds` | `vault` | Age in whole seconds of the oldest dated record that is neither terminal nor on hold; 0 when no such dated record exists. The alert threshold is 7 days (`604800`), compared as `> 604800`. |
+| `agent_controller_task_age_bucket_tasks` | `vault`, `bucket` | Number of records per bucket that are neither terminal nor on hold. `bucket` is a closed set of exactly four values. |
 
-`vault` is the controller's own configured `VAULT_NAME`, passed through verbatim; no display name or slug mapping is applied, so the dashboard selector that matches both spellings needs no change. **Non-terminal** is `status` neither `completed` nor `aborted` — an empty or unknown status is non-terminal.
+`vault` is the controller's own configured `VAULT_NAME`, passed through verbatim; no display name or slug mapping is applied, so the dashboard selector that matches both spellings needs no change. **Open** is `status` neither `completed`, `aborted` nor `hold` — an empty or unknown status is open. `hold` is terminal in the instrument rather than in the alert expression because the gauge carries no `status` label: a held record is indistinguishable from a running one, and an operator park (or a capped-idle park by the sweep) is a deliberate stop that must stop counting. This mirrors the open-task census below, so both instruments agree on what "open" means.
 
 **Age precedence — first parseable value wins:** `created`, then `created_date`, then `queued_at`, then `job_started_at`. A value parses as RFC3339 (with or without fractional seconds) or as date-only `YYYY-MM-DD` read as midnight UTC. A value that is present but unparseable is skipped and the next field is tried. A record with none of the four parseable is **undated** and contributes nothing to the oldest age. A timestamp in the future clamps to an age of 0 and lands in `lt_1d`; no negative value is ever published.
 
