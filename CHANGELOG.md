@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- fix: **bump the build image from `golang:1.27.4` to `golang:1.27.5` in `Dockerfile` and `hack/build-job.yaml`.** `go.mod` requires `go 1.27.5` since v0.38.5's Go-directive bump, and the 1.27.4 builder refuses to compile a module requiring 1.27.5 — `make build` for the v0.38.5 image failed at the `go build` step, so no image was published for that tag. Task: 83a311eb-7455-4d7a-9d22-9d693441e9c9
+
 ## v0.38.5
 
 - fix: **a duplicate `(job, task)` `trigger_count` increment now returns `cdb.ErrCommandObjectSkipped` instead of a success.** The no-op path previously returned nil without patching, which published a spurious `Success` result on the shared result topic and incremented the `increment-frontmatter` success counter; it now skips the PATCH, skips the success counter, and wraps `cdb.ErrCommandObjectSkipped`.
