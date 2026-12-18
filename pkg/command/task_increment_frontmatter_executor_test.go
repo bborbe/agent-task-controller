@@ -106,6 +106,97 @@ var _ = Describe("NewIncrementFrontmatterExecutor", func() {
 	})
 
 	Describe("HandleCommand", func() {
+		Context("trigger_count idempotency per (job, task)", func() {
+			It(
+				"counts one increment when two commands carry the same JobName",
+				func() {
+					taskFile := writeTaskFile(
+						"task.md",
+						"---\ntask_identifier: job-dedupe-uuid\ntrigger_count: 1\nmax_triggers: 3\n---\nbody\n",
+					)
+					for range 2 {
+						cmd := buildCmdObj(task.IncrementFrontmatterCommand{
+							TaskIdentifier: lib.TaskIdentifier("job-dedupe-uuid"),
+							Field:          "trigger_count",
+							Delta:          1,
+							JobName:        "job-abc",
+						})
+						_, _, err := executor.HandleCommand(ctx, nil, cmd)
+						Expect(err).NotTo(HaveOccurred())
+					}
+
+					fm := parseFrontmatter(taskFile)
+					Expect(fm["trigger_count"]).To(BeNumerically("==", 2))
+					Expect(fm["trigger_count_job"]).To(Equal("job-abc"))
+					content, readErr := os.ReadFile(taskFile) // #nosec G304 -- test helper
+					Expect(readErr).NotTo(HaveOccurred())
+					Expect(string(content)).NotTo(ContainSubstring("## Trigger Cap Escalation"))
+					// the duplicate skipped the PATCH entirely
+					Expect(fakeVault.PatchTaskCallCount()).To(Equal(1))
+				},
+			)
+
+			It(
+				"counts a new Job and escalates at the cap",
+				func() {
+					taskFile := writeTaskFile(
+						"task.md",
+						"---\ntask_identifier: job-new-uuid\ntrigger_count: 1\nmax_triggers: 3\n---\nbody\n",
+					)
+					for _, jobName := range []string{"job-abc", "job-def"} {
+						cmd := buildCmdObj(task.IncrementFrontmatterCommand{
+							TaskIdentifier: lib.TaskIdentifier("job-new-uuid"),
+							Field:          "trigger_count",
+							Delta:          1,
+							JobName:        jobName,
+						})
+						_, _, err := executor.HandleCommand(ctx, nil, cmd)
+						Expect(err).NotTo(HaveOccurred())
+					}
+
+					fm := parseFrontmatter(taskFile)
+					Expect(fm["trigger_count"]).To(BeNumerically("==", 3))
+					Expect(fm["trigger_count_job"]).To(Equal("job-def"))
+					content, readErr := os.ReadFile(taskFile) // #nosec G304 -- test helper
+					Expect(readErr).NotTo(HaveOccurred())
+					Expect(string(content)).To(ContainSubstring("## Trigger Cap Escalation"))
+				},
+			)
+
+			It(
+				"counts every increment and writes no marker when JobName is empty",
+				func() {
+					taskFile := writeTaskFile(
+						"task.md",
+						"---\ntask_identifier: job-empty-uuid\ntrigger_count: 0\nmax_triggers: 3\n---\nbody\n",
+					)
+					for range 2 {
+						cmd := buildCmdObj(task.IncrementFrontmatterCommand{
+							TaskIdentifier: lib.TaskIdentifier("job-empty-uuid"),
+							Field:          "trigger_count",
+							Delta:          1,
+						})
+						_, _, err := executor.HandleCommand(ctx, nil, cmd)
+						Expect(err).NotTo(HaveOccurred())
+					}
+
+					fm := parseFrontmatter(taskFile)
+					Expect(fm["trigger_count"]).To(BeNumerically("==", 2))
+					_, hasMarker := fm["trigger_count_job"]
+					Expect(hasMarker).To(BeFalse())
+				},
+			)
+		})
+
+		Context("task-PATCH allowlist boundary contract", func() {
+			It("admits trigger_count_job", func() {
+				// The in-repo fake does not validate patch keys; this is the check
+				// that fails fast if the pinned bborbe/agent release lacks the
+				// allowlist entry vault-api enforces.
+				Expect(lib.TaskPatchFieldAdmitted("trigger_count_job")).To(BeTrue())
+			})
+		})
+
 		Context("monotonic increment across sequential commands", func() {
 			It("produces value 2 after two increment-by-1 commands", func() {
 				taskFile := writeTaskFile(

@@ -1415,6 +1415,11 @@ type GuardDecision struct {
 // trigger_scope does not merely lose a label — it makes the next spawn take the
 // scope-write arm again and re-derive the count, which is how the budget drifts.
 //
+// trigger_count_job belongs here for the same reason as trigger_count: the
+// increment executor writes it alongside the count in one atomic PATCH, and a
+// stale spawn-time snapshot echoing an older (or absent) value must not undo the
+// idempotency marker that stops a duplicate synthetic-failure bump.
+//
 // max_triggers belongs here because it is the cap's DEFINITION, not a measurement:
 // the cap predicate reads it, so a snapshot that raises it in the same write
 // suppresses the escalation. Nothing but a task's own create sets it.
@@ -1459,6 +1464,7 @@ func isBlankFrontmatterValue(v any) bool {
 
 var controllerOwnedFields = []string{
 	"trigger_count",
+	"trigger_count_job",
 	"trigger_scope",
 	"max_triggers",
 }
