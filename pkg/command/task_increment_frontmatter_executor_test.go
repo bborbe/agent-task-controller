@@ -114,16 +114,29 @@ var _ = Describe("NewIncrementFrontmatterExecutor", func() {
 						"task.md",
 						"---\ntask_identifier: job-dedupe-uuid\ntrigger_count: 1\nmax_triggers: 3\n---\nbody\n",
 					)
-					for range 2 {
-						cmd := buildCmdObj(task.IncrementFrontmatterCommand{
-							TaskIdentifier: lib.TaskIdentifier("job-dedupe-uuid"),
-							Field:          "trigger_count",
-							Delta:          1,
-							JobName:        "job-abc",
-						})
-						_, _, err := executor.HandleCommand(ctx, nil, cmd)
-						Expect(err).NotTo(HaveOccurred())
-					}
+					before := testutil.ToFloat64(
+						metrics.FrontmatterCommandsTotal.WithLabelValues(
+							"increment-frontmatter",
+							"success",
+						),
+					)
+					firstCmd := buildCmdObj(task.IncrementFrontmatterCommand{
+						TaskIdentifier: lib.TaskIdentifier("job-dedupe-uuid"),
+						Field:          "trigger_count",
+						Delta:          1,
+						JobName:        "job-abc",
+					})
+					_, _, err := executor.HandleCommand(ctx, nil, firstCmd)
+					Expect(err).NotTo(HaveOccurred())
+
+					duplicateCmd := buildCmdObj(task.IncrementFrontmatterCommand{
+						TaskIdentifier: lib.TaskIdentifier("job-dedupe-uuid"),
+						Field:          "trigger_count",
+						Delta:          1,
+						JobName:        "job-abc",
+					})
+					_, _, err = executor.HandleCommand(ctx, nil, duplicateCmd)
+					Expect(errors.Is(err, cdb.ErrCommandObjectSkipped)).To(BeTrue())
 
 					fm := parseFrontmatter(taskFile)
 					Expect(fm["trigger_count"]).To(BeNumerically("==", 2))
@@ -133,6 +146,149 @@ var _ = Describe("NewIncrementFrontmatterExecutor", func() {
 					Expect(string(content)).NotTo(ContainSubstring("## Trigger Cap Escalation"))
 					// the duplicate skipped the PATCH entirely
 					Expect(fakeVault.PatchTaskCallCount()).To(Equal(1))
+					Expect(
+						testutil.ToFloat64(
+							metrics.FrontmatterCommandsTotal.WithLabelValues(
+								"increment-frontmatter",
+								"success",
+							),
+						),
+					).To(Equal(before + 1))
+				},
+			)
+
+			It(
+				"does not skip a different field sharing the JobName and writes no marker",
+				func() {
+					taskFile := writeTaskFile(
+						"task.md",
+						"---\ntask_identifier: retry-field-uuid\ntrigger_count: 1\ntrigger_count_job: job-abc\nretry_count: 0\n---\nbody\n",
+					)
+					cmd := buildCmdObj(task.IncrementFrontmatterCommand{
+						TaskIdentifier: lib.TaskIdentifier("retry-field-uuid"),
+						Field:          "retry_count",
+						Delta:          1,
+						JobName:        "job-abc",
+					})
+					_, _, err := executor.HandleCommand(ctx, nil, cmd)
+					Expect(err).NotTo(HaveOccurred())
+
+					fm := parseFrontmatter(taskFile)
+					Expect(fm["retry_count"]).To(BeNumerically("==", 1))
+					Expect(fm["trigger_count"]).To(BeNumerically("==", 1))
+					Expect(fm["trigger_count_job"]).To(Equal("job-abc"))
+				},
+			)
+
+			It(
+				"writes the marker and adds the full delta once, then skips a repeat Job",
+				func() {
+					taskFile := writeTaskFile(
+						"task.md",
+						"---\ntask_identifier: delta-two-uuid\ntrigger_count: 1\nmax_triggers: 10\n---\nbody\n",
+					)
+					firstCmd := buildCmdObj(task.IncrementFrontmatterCommand{
+						TaskIdentifier: lib.TaskIdentifier("delta-two-uuid"),
+						Field:          "trigger_count",
+						Delta:          2,
+						JobName:        "job-abc",
+					})
+					_, _, err := executor.HandleCommand(ctx, nil, firstCmd)
+					Expect(err).NotTo(HaveOccurred())
+
+					fm := parseFrontmatter(taskFile)
+					Expect(fm["trigger_count"]).To(BeNumerically("==", 3))
+					Expect(fm["trigger_count_job"]).To(Equal("job-abc"))
+
+					repeatCmd := buildCmdObj(task.IncrementFrontmatterCommand{
+						TaskIdentifier: lib.TaskIdentifier("delta-two-uuid"),
+						Field:          "trigger_count",
+						Delta:          2,
+						JobName:        "job-abc",
+					})
+					_, _, err = executor.HandleCommand(ctx, nil, repeatCmd)
+					Expect(errors.Is(err, cdb.ErrCommandObjectSkipped)).To(BeTrue())
+
+					fm = parseFrontmatter(taskFile)
+					Expect(fm["trigger_count"]).To(BeNumerically("==", 3))
+					Expect(fakeVault.PatchTaskCallCount()).To(Equal(1))
+				},
+			)
+
+			It(
+				"keeps the marker across a trigger-scope reset and still skips the same Job",
+				func() {
+					writeTaskFile(
+						"task.md",
+						"---\ntask_identifier: scope-reset-uuid\ntrigger_count: 0\ntrigger_scope: planning\nmax_triggers: 10\n---\nbody\n",
+					)
+					firstCmd := buildCmdObj(task.IncrementFrontmatterCommand{
+						TaskIdentifier: lib.TaskIdentifier("scope-reset-uuid"),
+						Field:          "trigger_count",
+						Delta:          1,
+						JobName:        "job-abc",
+					})
+					_, _, err := executor.HandleCommand(ctx, nil, firstCmd)
+					Expect(err).NotTo(HaveOccurred())
+
+					updateExecutor := command.NewUpdateFrontmatterExecutor(
+						fakeVault,
+						"openclaw",
+						libtime.NewCurrentDateTime(),
+						metrics.New(),
+						nil,
+						nil,
+					)
+					updateEvent, err := base.ParseEvent(ctx, task.UpdateFrontmatterCommand{
+						TaskIdentifier: lib.TaskIdentifier("scope-reset-uuid"),
+						Updates: lib.TaskFrontmatter{
+							"trigger_scope": "execution:",
+							"trigger_count": 1,
+						},
+					})
+					Expect(err).NotTo(HaveOccurred())
+					updateCmd := cdb.CommandObject{
+						Command: base.Command{
+							RequestID: base.NewRequestID(),
+							Operation: command.UpdateFrontmatterCommandOperation,
+							Initiator: "test",
+							Data:      updateEvent,
+						},
+						SchemaID: schemaID,
+					}
+					_, _, err = updateExecutor.HandleCommand(ctx, nil, updateCmd)
+					Expect(err).NotTo(HaveOccurred())
+
+					repeatCmd := buildCmdObj(task.IncrementFrontmatterCommand{
+						TaskIdentifier: lib.TaskIdentifier("scope-reset-uuid"),
+						Field:          "trigger_count",
+						Delta:          1,
+						JobName:        "job-abc",
+					})
+					_, _, err = executor.HandleCommand(ctx, nil, repeatCmd)
+					Expect(errors.Is(err, cdb.ErrCommandObjectSkipped)).To(BeTrue())
+				},
+			)
+
+			It(
+				"replaces the marker and counts when a different Job arrives",
+				func() {
+					taskFile := writeTaskFile(
+						"task.md",
+						"---\ntask_identifier: job-replace-uuid\ntrigger_count: 1\ntrigger_count_job: job-abc\nmax_triggers: 10\n---\nbody\n",
+					)
+					cmd := buildCmdObj(task.IncrementFrontmatterCommand{
+						TaskIdentifier: lib.TaskIdentifier("job-replace-uuid"),
+						Field:          "trigger_count",
+						Delta:          1,
+						JobName:        "job-def",
+					})
+					_, _, err := executor.HandleCommand(ctx, nil, cmd)
+					Expect(err).NotTo(HaveOccurred())
+
+					fm := parseFrontmatter(taskFile)
+					Expect(fm["trigger_count"]).To(BeNumerically("==", 2))
+					Expect(fm["trigger_count_job"]).To(Equal("job-def"))
 				},
 			)
 

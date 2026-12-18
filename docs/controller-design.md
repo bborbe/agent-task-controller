@@ -229,7 +229,7 @@ On agent-task-v1-request (operation: "increment-frontmatter"):
   ├── if not found → log warning, return nil (no error)
   ├── build the patch from the task as read:
   │     ├── duplicate skip: if Field == "trigger_count" AND JobName != "" AND
-  │     │     trigger_count_job == JobName → empty patch, no escalation, no PATCH (counted success)
+  │     │     trigger_count_job == JobName → empty patch, no escalation, no PATCH, no success counter, return an error wrapping ErrCommandObjectSkipped (never nil — nil would publish a spurious Success result)
   │     ├── Field = currentValue + Delta (default 0 if absent)
   │     ├── if Field == "trigger_count" AND JobName != "" → add trigger_count_job: JobName
   │     │     to the same patch (one atomic write, so a retry cannot double-count)
@@ -237,7 +237,7 @@ On agent-task-v1-request (operation: "increment-frontmatter"):
   │     │     └── add assignee: "" to the same patch (phase unchanged; spec-039 supersedes spec-021 for this row)
   │     └── heal-on-write: if target_vault absent → add target_vault: VAULT_NAME (never overrides an existing value;
   │           skipped on the duplicate no-op because the patch is empty)
-  ├── PatchTask(task.ID, patch) — skipped when the patch is empty; one field-level request,
+  ├── PatchTask(task.ID, patch) — one field-level request,
   │   no path, no clone, no commit by the controller (vault-api renders and writes it to git-rest, which commits)
   └── increment FrontmatterCommandsTotal{operation, outcome}
 ```

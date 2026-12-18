@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- fix: **a duplicate `(job, task)` `trigger_count` increment now returns `cdb.ErrCommandObjectSkipped` instead of a success.** The no-op path previously returned nil without patching, which published a spurious `Success` result on the shared result topic and incremented the `increment-frontmatter` success counter; it now skips the PATCH, skips the success counter, and wraps `cdb.ErrCommandObjectSkipped`.
 - fix: **a `trigger_count` increment is now idempotent per `(job, task)`.** `IncrementFrontmatterCommand` carries an optional `JobName`, and the increment executor records it in `trigger_count_job` in the same atomic PATCH as the count, skipping a duplicate bump for the same Job (and its trigger-cap escalation). When `JobName` is empty the behaviour is unchanged. `trigger_count_job` is controller-owned in `MergeFrontmatter` and admitted by the task-PATCH allowlist (`github.com/bborbe/agent` v0.154.0).
 
 ## v0.38.4

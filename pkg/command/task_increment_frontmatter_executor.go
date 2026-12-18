@@ -78,6 +78,12 @@ func NewIncrementFrontmatterExecutor(
 				return nil, nil, errors.Wrapf(ctx, err, "read task for increment")
 			}
 			patch, escalation := buildIncrementPatch(cmd, task.Frontmatter, vaultName)
+			if len(patch) == 0 {
+				// A duplicate (job, task) increment is an idempotent no-op, not a
+				// successful write. Return ErrCommandObjectSkipped — never nil, which
+				// would publish a spurious Success result on the shared result topic.
+				return nil, nil, duplicateIncrementError(ctx, cmd)
+			}
 			// Escalate BEFORE the frontmatter PATCH: the PATCH carries a DELTA
 			// (trigger_count + cmd.Delta), so a failed PATCH that is retried
 			// re-increments exactly once, whereas a failed body PUT *after* a landed
@@ -117,6 +123,19 @@ func NewIncrementFrontmatterExecutor(
 			m.FrontmatterCommandsTotal("increment-frontmatter", "success").Inc()
 			return nil, nil, nil
 		},
+	)
+}
+
+// duplicateIncrementError reports a duplicate (job, task) increment as a skipped
+// command so no spurious Success result is published and no success counter fires.
+func duplicateIncrementError(ctx context.Context, cmd task.IncrementFrontmatterCommand) error {
+	return errors.Wrapf(
+		ctx,
+		cdb.ErrCommandObjectSkipped,
+		"duplicate %s increment for task %s job %s",
+		cmd.Field,
+		cmd.TaskIdentifier,
+		cmd.JobName,
 	)
 }
 
