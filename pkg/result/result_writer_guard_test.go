@@ -14,6 +14,41 @@ import (
 
 var _ = Describe("MergeFrontmatter", func() {
 	It(
+		"pins the on-disk trigger_count_job against a differing incoming value and reports a decision",
+		func() {
+			existing := lib.TaskFrontmatter{
+				"status":            "in_progress",
+				"trigger_count_job": "job-abc",
+			}
+			incoming := lib.TaskFrontmatter{
+				"status":            "in_progress",
+				"trigger_count_job": "job-old",
+			}
+			merged, decisions := result.MergeFrontmatter(existing, incoming)
+			Expect(decisions).To(HaveLen(1))
+			Expect(decisions[0].Field).To(Equal("trigger_count_job"))
+			Expect(decisions[0].Kept).To(Equal("job-abc"))
+			Expect(decisions[0].Rejected).To(Equal("job-old"))
+			Expect(merged["trigger_count_job"]).To(Equal("job-abc"))
+		},
+	)
+
+	It(
+		"does not let an incoming payload introduce trigger_count_job when absent on disk",
+		func() {
+			existing := lib.TaskFrontmatter{"status": "in_progress"}
+			incoming := lib.TaskFrontmatter{
+				"status":            "in_progress",
+				"trigger_count_job": "job-abc",
+			}
+			merged, decisions := result.MergeFrontmatter(existing, incoming)
+			Expect(decisions).To(BeEmpty())
+			_, hasMarker := merged["trigger_count_job"]
+			Expect(hasMarker).To(BeFalse())
+		},
+	)
+
+	It(
 		"reports zero guard decisions when the incoming counter equals the on-disk counter",
 		func() {
 			existing := lib.TaskFrontmatter{"status": "in_progress", "trigger_count": 3}

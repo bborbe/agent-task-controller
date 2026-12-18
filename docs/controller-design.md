@@ -80,6 +80,7 @@ Before the merged frontmatter is written, the writer drops any frontmatter key t
 | Ownership | Fields | Rule |
 |---|---|---|
 | Controller-owned | `trigger_count` | The on-disk value always wins. An incoming value can never introduce a controller-owned key that is absent on disk. `retry_count` was removed from this list when the field was retired: no deployed component writes it any more, so there is nothing for the guard to protect, and an incoming value is now applied like any agent-owned key. The retry cap still reads whatever a legacy record carries. |
+| Controller-owned | `trigger_count_job` | The Job of the last counted `trigger_count` bump, written by the increment executor in the same atomic PATCH as the count so a duplicate synthetic-failure bump for the same `(job, task)` is skipped. The on-disk value always wins and an incoming value can never introduce the key when absent on disk, pinning it against a stale spawn-time snapshot echo exactly as `trigger_count` is pinned. Only the result-path guard (`MergeFrontmatter`) pins it; the command-path guard (`applyControllerOwnedGuard`, `capDefinitionFields`) does not cover it. |
 | Controller-owned (result) / introduced by command | `max_triggers` | The result path keeps the on-disk value and an agent payload can neither raise, lower, nor introduce the key when the task carries none. The command path keeps an existing on-disk value over a differing incoming value in both directions, but an `UpdateFrontmatterCommand` that names the key may introduce it when the task carries none — the executor's arm writes `max_triggers: 3` this way, and the introduced value governs the cap predicate. **The introduction is bounded**: a value above the library default (`TaskFrontmatter.MaxTriggers()`, 3) is refused, because an agent can emit an `UpdateFrontmatterCommand` and an unbounded introduction would let it raise its own cap and escape the escalation. A value at or below the default lands — at is a no-op on the effective cap, below tightens it — so `Updates{"max_triggers": 99}` on a task carrying none leaves the key absent rather than arming a 99-cap. |
 | Controller-owned (terminal pin) | `status` | A terminal on-disk status (`completed` or `aborted`, decided by the normalizing `Status()` accessor) is pinned and the incoming status is discarded. The write is a pin, not a freeze — the agent's result fields and the body still land, and `phase` still lands unless it is a stale `planning` echo (see the `phase` row). |
 | Agent-owned, stale-planning pin | `phase` | The agent owns the phase and may advance it, or move it among non-`planning` phases (a non-terminal task's phase is agent-owned — see the negative control in `result_writer_test.go`). A payload still carrying `phase: planning` when the on-disk phase has moved past `planning` is pinned to the on-disk value, and the discarded echo is reported as a guard decision — the executor re-drives a task from `planning`, so a stale echo must never restart a task that moved on (§ Planning-retry gate). An empty incoming phase never erases an on-disk phase. A declared backward move (`assignee_reassigned_by`, consumed once honoured) applies its phase verbatim, e.g. the sentry deep→fix handoff re-arming `execution → planning`. |
@@ -120,6 +121,8 @@ Two mechanisms may therefore legitimately lower a controller-owned counter, and 
 What remains true in every case is the guard's actual purpose: no *agent result payload* can raise or lower a controller-owned counter, or revive a terminal status.
 
 **Single writer for `trigger_count`.** The controller is the only service that sets `trigger_count`; the executor only publishes commands, and the result merge pins the on-disk value. Two write paths carry a controller counter write, and neither can rewrite a field it did not name: the increment executor (`task_increment_frontmatter_executor.go`) and the update executor's trigger-scope write (`task_update_frontmatter_executor.go`) both go through the typed vault API's field-level `PATCH /tasks/{id}`, which replaces only the keys in the request; the scanner's Empty-to-Named Reset (`vault_scanner.go` `writeCounterReset`) goes through the typed API's field-level `PATCH`, which replaces only the keys in the request — the same guarantee, without a caller-side read-modify-write. The reset must never rewrite the whole frontmatter from its scan-time snapshot — doing so raced the executor's increment and produced the frontmatter conflict git-rest quarantined on 2026-10-19 (merge `622e8c24b0`, `trigger_count: 3` vs `0`).
+
+The `trigger_count_job` marker written alongside the increment survives both counter-reset paths. The trigger-scope reset (`task_update_frontmatter_executor.go`) writes `trigger_scope` and `trigger_count: 1` only — it does not name `trigger_count_job`, so the field-level PATCH leaves the marker on disk; likewise the scanner's Empty-to-Named Reset (`vault_scanner.go` `writeCounterReset`) writes only `trigger_count: 0`, leaving `trigger_count_job` intact. The marker is therefore the last Job that was actually counted, not a per-budget-scope marker: a Job already counted is still skipped after a scope reset or an empty-to-named reset. The update-frontmatter command guard (`applyControllerOwnedGuard`, which covers `capDefinitionFields` = `max_triggers` only) does not pin `trigger_count_job`; only the result-path `MergeFrontmatter` pins it against a stale spawn-time snapshot echo, the same protection `trigger_count` has.
 
 ## Terminal Task Status (create-task dedup)
 
@@ -215,7 +218,7 @@ In addition to the `"update"` operation (full result write), the controller hand
 
 ### `"increment-frontmatter"` (IncrementFrontmatterExecutor)
 
-Payload: `lib.IncrementFrontmatterCommand{TaskIdentifier, Field, Delta, TargetVault}`
+Payload: `lib.IncrementFrontmatterCommand{TaskIdentifier, Field, Delta, TargetVault, JobName}`
 
 ```
 On agent-task-v1-request (operation: "increment-frontmatter"):
@@ -225,12 +228,17 @@ On agent-task-v1-request (operation: "increment-frontmatter"):
   ├── ReadTask(task_identifier) through the typed vault API — the identifier is the address
   ├── if not found → log warning, return nil (no error)
   ├── build the patch from the task as read:
+  │     ├── duplicate skip: if Field == "trigger_count" AND JobName != "" AND
+  │     │     trigger_count_job == JobName → empty patch, no escalation, no PATCH, no success counter, return an error wrapping ErrCommandObjectSkipped (never nil — nil would publish a spurious Success result)
   │     ├── Field = currentValue + Delta (default 0 if absent)
+  │     ├── if Field == "trigger_count" AND JobName != "" → add trigger_count_job: JobName
+  │     │     to the same patch (one atomic write, so a retry cannot double-count)
   │     ├── cap escalation: if Field == "trigger_count" AND newVal >= max_triggers
   │     │     └── add assignee: "" to the same patch (phase unchanged; spec-039 supersedes spec-021 for this row)
-  │     └── heal-on-write: if target_vault absent → add target_vault: VAULT_NAME (never overrides an existing value)
-  ├── PatchTask(task.ID, patch) — one field-level request, no path, no clone, no commit by
-  │   the controller (vault-api renders and writes it to git-rest, which commits)
+  │     └── heal-on-write: if target_vault absent → add target_vault: VAULT_NAME (never overrides an existing value;
+  │           skipped on the duplicate no-op because the patch is empty)
+  ├── PatchTask(task.ID, patch) — one field-level request,
+  │   no path, no clone, no commit by the controller (vault-api renders and writes it to git-rest, which commits)
   └── increment FrontmatterCommandsTotal{operation, outcome}
 ```
 

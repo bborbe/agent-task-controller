@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- fix: **a duplicate `(job, task)` `trigger_count` increment now returns `cdb.ErrCommandObjectSkipped` instead of a success.** The no-op path previously returned nil without patching, which published a spurious `Success` result on the shared result topic and incremented the `increment-frontmatter` success counter; it now skips the PATCH, skips the success counter, and wraps `cdb.ErrCommandObjectSkipped`.
+- fix: **a `trigger_count` increment is now idempotent per `(job, task)`.** `IncrementFrontmatterCommand` carries an optional `JobName`, and the increment executor records it in `trigger_count_job` in the same atomic PATCH as the count, skipping a duplicate bump for the same Job (and its trigger-cap escalation). When `JobName` is empty the behaviour is unchanged. `trigger_count_job` is controller-owned in `MergeFrontmatter` and admitted by the task-PATCH allowlist (`github.com/bborbe/agent` v0.154.0).
+
 ## v0.38.4
 
 - fix: **the oldest-age gauge treats `status: hold` as closed, so an operator park stops keeping `TaskAge` firing.** `agent_controller_task_oldest_age_seconds` counted a record as open whenever its status was neither `completed` nor `aborted`, so a record parked at `status: hold` still raised the gauge and the `TaskAge` alert could not clear while a deliberate park existed — measured 2026-12-06 with five `dark-factory-implement` records ~9.4 days old, the gauge at 855950 s against a 604800 s threshold. The exclusion belongs in the instrument rather than the alert expression because the gauge carries no `status` label: a held record is indistinguishable from a running one. `hold` is a deliberate stop in the same sense as `completed` and `aborted`, so `taskAgeAnchorOf` now returns it as terminal, mirroring the v0.38.2 open-task census so both instruments agree on what "open" means. The task-age buckets are narrowed the same way.

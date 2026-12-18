@@ -78,6 +78,12 @@ func NewIncrementFrontmatterExecutor(
 				return nil, nil, errors.Wrapf(ctx, err, "read task for increment")
 			}
 			patch, escalation := buildIncrementPatch(cmd, task.Frontmatter, vaultName)
+			if len(patch) == 0 {
+				// A duplicate (job, task) increment is an idempotent no-op, not a
+				// successful write. Return ErrCommandObjectSkipped — never nil, which
+				// would publish a spurious Success result on the shared result topic.
+				return nil, nil, duplicateIncrementError(ctx, cmd)
+			}
 			// Escalate BEFORE the frontmatter PATCH: the PATCH carries a DELTA
 			// (trigger_count + cmd.Delta), so a failed PATCH that is retried
 			// re-increments exactly once, whereas a failed body PUT *after* a landed
@@ -102,19 +108,34 @@ func NewIncrementFrontmatterExecutor(
 					)
 				}
 			}
-			if _, err := client.PatchTask(ctx, task.ID, patch); err != nil {
-				m.FrontmatterCommandsTotal("increment-frontmatter", "error").Inc()
-				return nil, nil, errors.Wrapf(
-					ctx,
-					err,
-					"increment %s for task %s",
-					cmd.Field,
-					cmd.TaskIdentifier,
-				)
+			if len(patch) > 0 {
+				if _, err := client.PatchTask(ctx, task.ID, patch); err != nil {
+					m.FrontmatterCommandsTotal("increment-frontmatter", "error").Inc()
+					return nil, nil, errors.Wrapf(
+						ctx,
+						err,
+						"increment %s for task %s",
+						cmd.Field,
+						cmd.TaskIdentifier,
+					)
+				}
 			}
 			m.FrontmatterCommandsTotal("increment-frontmatter", "success").Inc()
 			return nil, nil, nil
 		},
+	)
+}
+
+// duplicateIncrementError reports a duplicate (job, task) increment as a skipped
+// command so no spurious Success result is published and no success counter fires.
+func duplicateIncrementError(ctx context.Context, cmd task.IncrementFrontmatterCommand) error {
+	return errors.Wrapf(
+		ctx,
+		cdb.ErrCommandObjectSkipped,
+		"duplicate %s increment for task %s job %s",
+		cmd.Field,
+		cmd.TaskIdentifier,
+		cmd.JobName,
 	)
 }
 
@@ -144,8 +165,25 @@ func buildIncrementPatch(
 	vaultName string,
 ) (map[string]any, *triggerCapEscalation) {
 	fm := lib.TaskFrontmatter(frontmatter)
+	// Idempotency per (job, task): a Job that fails while its task is gone from an
+	// executor's in-memory store is published as a synthetic failure by every
+	// executor watching the namespace, each sending its own trigger_count
+	// increment. The task records the Job of the last counted bump, so a repeat
+	// for the same Job is a no-op. Checked before the cap escalation so a skipped
+	// duplicate cannot re-escalate; the empty patch also skips the target_vault
+	// heal, which runs on the first non-duplicate write.
+	if cmd.Field == "trigger_count" && cmd.JobName != "" {
+		if existingJob, _ := fm["trigger_count_job"].(string); existingJob == cmd.JobName {
+			return map[string]any{}, nil
+		}
+	}
 	newVal := intFromFrontmatter(fm, cmd.Field) + cmd.Delta
 	patch := map[string]any{cmd.Field: newVal}
+	if cmd.Field == "trigger_count" && cmd.JobName != "" {
+		// Same patch as the increment: the marker and the bump land in one atomic
+		// PATCH, so a retry after a partial failure cannot double-count.
+		patch["trigger_count_job"] = cmd.JobName
+	}
 	var escalation *triggerCapEscalation
 	if cmd.Field == "trigger_count" && result.TriggerCapEngaged(fm) && newVal >= fm.MaxTriggers() {
 		agentName := result.ClearAssignee(fm)
