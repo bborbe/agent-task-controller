@@ -93,6 +93,9 @@ func (s *syncLoop) processResult(ctx context.Context, result scanner.ScanResult)
 	for _, task := range result.Changed {
 		glog.V(3).Infof("publishing changed task %s", task.TaskIdentifier)
 		if err := s.publisher.PublishChanged(ctx, task); err != nil {
+			if result.Abort != nil {
+				result.Abort()
+			}
 			return errors.Wrapf(ctx, err, "publish changed task %s", task.TaskIdentifier)
 		}
 		s.metrics.TasksPublishedTotal("changed").Inc()
@@ -100,9 +103,18 @@ func (s *syncLoop) processResult(ctx context.Context, result scanner.ScanResult)
 	for _, id := range result.Deleted {
 		glog.V(3).Infof("publishing deleted task %s", id)
 		if err := s.publisher.PublishDeleted(ctx, id); err != nil {
+			if result.Abort != nil {
+				result.Abort()
+			}
 			return errors.Wrapf(ctx, err, "publish deleted task %s", id)
 		}
 		s.metrics.TasksPublishedTotal("deleted").Inc()
+	}
+	// The hash bookkeeping is committed only after every event of the cycle was
+	// published: a crash between the two republishes once (harmless), while the
+	// other order would lose an event.
+	if result.Commit != nil {
+		result.Commit(ctx)
 	}
 	return nil
 }

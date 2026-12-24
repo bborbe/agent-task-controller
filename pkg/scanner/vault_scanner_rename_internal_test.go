@@ -62,7 +62,8 @@ var _ = Describe("rename preserves task_identifier (spec 017)", func() {
 			index:      make(map[lib.TaskIdentifier][]string),
 		}
 
-		changed, deleted, writtenPaths, writeError, listed := v.scanFiles(ctx)
+		changed, deleted, writtenPaths, writeError, listed, pending, pendingDeleted := v.scanFiles(ctx)
+		v.commitCycle(ctx, pending, pendingDeleted)
 
 		Expect(writeError).To(BeFalse())
 		Expect(listed).To(BeTrue())
@@ -117,7 +118,8 @@ var _ = Describe("rename preserves task_identifier (spec 017)", func() {
 				index:      make(map[lib.TaskIdentifier][]string),
 			}
 
-			changed, deleted, writtenPaths, writeError, listed := v.scanFiles(ctx)
+			changed, deleted, writtenPaths, writeError, listed, pending, pendingDeleted := v.scanFiles(ctx)
+			v.commitCycle(ctx, pending, pendingDeleted)
 
 			Expect(writeError).To(BeFalse())
 			Expect(listed).To(BeTrue())

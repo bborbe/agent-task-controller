@@ -29,6 +29,7 @@ func TestCreateVaultScannerPassesVaultNameAndMetricsInterval(t *testing.T) {
 		_ bool,
 		vaultName string,
 		metricsInterval time.Duration,
+		_ ...scanner.VaultScannerOption,
 	) scanner.VaultScanner {
 		gotVaultName = vaultName
 		gotMetricsInterval = metricsInterval

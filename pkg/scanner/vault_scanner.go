@@ -28,6 +28,16 @@ import (
 type ScanResult struct {
 	Changed []lib.Task           // tasks whose content changed (new or modified)
 	Deleted []lib.TaskIdentifier // task identifiers that were previously known but are now gone
+	// Commit applies the cycle's hash bookkeeping and persists it. The sync loop
+	// calls it only after every event of the cycle was published, so a hash is
+	// stored only after its event was published: a crash between publishing and
+	// storing republishes once (harmless), never loses the event. Nil for a
+	// result built outside a cycle.
+	Commit func(ctx context.Context)
+	// Abort discards the cycle's bookkeeping when a publish failed, so the next
+	// cycle sees the same diff and publishes the task again. Nil for a result
+	// built outside a cycle.
+	Abort func()
 }
 
 //counterfeiter:generate -o ../../mocks/vault_scanner.go --fake-name VaultScanner . VaultScanner
@@ -109,6 +119,29 @@ type vaultScanner struct {
 	autoInject      bool
 	vaultName       string
 	metricsInterval time.Duration
+
+	// store persists the hash bookkeeping across restarts; nil disables
+	// persistence and keeps the pre-persistence behaviour (a restart publishes
+	// the whole vault as changed).
+	store HashStore
+	// storeLoaded records that store was read once, so a later cycle does not
+	// reload and overwrite in-memory changes.
+	storeLoaded bool
+	// pending holds the current cycle's bookkeeping changes (path → new entry)
+	// until Commit applies them; pendingDeleted holds the entries this cycle
+	// removed (path → the entry removed), so Abort can put them back.
+	pending        map[string]fileEntry
+	pendingDeleted map[string]fileEntry
+	// uncommitted is a finished cycle's pending set that no consumer committed:
+	// a caller that drove RunCycle directly without calling Commit. The next
+	// cycle applies it before scanning, so the bookkeeping a consumer-driven run
+	// would have committed is in place either way.
+	uncommitted        map[string]fileEntry
+	uncommittedDeleted map[string]fileEntry
+	// lastCommitDone is closed by the last cycle's Commit or Abort; Run waits on
+	// it before the next cycle so the consumer never mutates the bookkeeping
+	// while the scanner is scanning.
+	lastCommitDone chan struct{}
 
 	// openTaskPairs is the set of (phase, task_type) pairs the previous census pass
 	// published, so the next pass can delete the ones that vanished. It is a nil map
@@ -270,6 +303,18 @@ func renderTask(ctx context.Context, task vaultapi.Task) ([]byte, error) {
 	return []byte("---\n" + string(rendered) + "---\n" + task.Body), nil
 }
 
+// VaultScannerOption configures a scanner at construction.
+type VaultScannerOption func(*vaultScanner)
+
+// WithHashStore persists the scanner's hash bookkeeping in store across
+// restarts: a restart publishes only what changed while the controller was
+// down, instead of the whole vault as changed.
+func WithHashStore(store HashStore) VaultScannerOption {
+	return func(v *vaultScanner) {
+		v.store = store
+	}
+}
+
 // NewVaultScanner creates a VaultScanner that reads the vault through the typed
 // API. There is one constructor, not two: the local-file-ops variant existed only
 // to serve a clone this controller no longer holds, and a second constructor would
@@ -283,8 +328,9 @@ func NewVaultScanner(
 	autoInject bool,
 	vaultName string,
 	metricsInterval time.Duration,
+	opts ...VaultScannerOption,
 ) VaultScanner {
-	return &vaultScanner{
+	v := &vaultScanner{
 		client:          client,
 		taskDir:         taskDir,
 		pollInterval:    pollInterval,
@@ -296,6 +342,156 @@ func NewVaultScanner(
 		vaultName:       vaultName,
 		metricsInterval: metricsInterval,
 		index:           make(map[lib.TaskIdentifier][]string),
+	}
+	for _, opt := range opts {
+		opt(v)
+	}
+	return v
+}
+
+// hashOf returns the bookkeeping entry for relPath, preferring the current
+// cycle's pending entry over the committed map.
+func (v *vaultScanner) hashOf(relPath string) (fileEntry, bool) {
+	if entry, ok := v.pending[relPath]; ok {
+		return entry, true
+	}
+	entry, ok := v.hashes[relPath]
+	return entry, ok
+}
+
+// setHash records a bookkeeping entry for relPath. Inside a scan cycle it goes
+// to the cycle's pending set and is applied by Commit (after the cycle's events
+// were published); outside a cycle (the capped-idle sweep's zero-hash sentinel)
+// it updates the committed map directly, as before.
+func (v *vaultScanner) setHash(relPath string, entry fileEntry) {
+	if v.pending != nil {
+		v.pending[relPath] = entry
+		return
+	}
+	v.hashes[relPath] = entry
+}
+
+// ensureStoreLoaded reads the persisted bookkeeping once. A corrupt or
+// unreadable store must not stop the controller: it is logged, reset and the
+// scanner starts empty, which publishes everything once.
+func (v *vaultScanner) ensureStoreLoaded(ctx context.Context) {
+	if v.store == nil || v.storeLoaded {
+		return
+	}
+	v.storeLoaded = true
+	entries, err := v.store.Load(ctx)
+	if err != nil {
+		glog.Warningf(
+			"scanner: hash store unreadable, starting empty and publishing the whole vault once: %v",
+			err,
+		)
+		if resetErr := v.store.Reset(ctx); resetErr != nil {
+			glog.Warningf("scanner: resetting the unreadable hash store failed: %v", resetErr)
+		}
+		return
+	}
+	loaded := make(map[string]fileEntry, len(entries))
+	for relPath, entry := range entries {
+		file, convErr := hashEntryToFileEntry(entry)
+		if convErr != nil {
+			glog.Warningf(
+				"scanner: hash store entry %s is corrupt, starting empty: %v",
+				relPath,
+				convErr,
+			)
+			if resetErr := v.store.Reset(ctx); resetErr != nil {
+				glog.Warningf("scanner: resetting the corrupt hash store failed: %v", resetErr)
+			}
+			return
+		}
+		loaded[relPath] = file
+	}
+	for relPath, file := range loaded {
+		if _, exists := v.hashes[relPath]; !exists {
+			v.hashes[relPath] = file
+		}
+	}
+	if len(loaded) > 0 {
+		glog.V(2).Infof("scanner: loaded %d hash entries from the store", len(loaded))
+	}
+}
+
+// flushUncommitted applies a previous cycle's pending set that no consumer
+// committed (a direct RunCycle caller that never called Commit), so the
+// bookkeeping a consumer-driven run would have committed is in place.
+func (v *vaultScanner) flushUncommitted() {
+	if v.uncommitted == nil && v.uncommittedDeleted == nil {
+		return
+	}
+	for relPath, entry := range v.uncommitted {
+		v.hashes[relPath] = entry
+	}
+	// Deleted paths were already removed from v.hashes in collectDeleted.
+	v.uncommitted = nil
+	v.uncommittedDeleted = nil
+	v.publishIndex()
+}
+
+// commitCycle applies the cycle's pending set to the bookkeeping and persists
+// it. It runs only after the cycle's events were published.
+func (v *vaultScanner) commitCycle(
+	ctx context.Context,
+	pending map[string]fileEntry,
+	pendingDeleted map[string]fileEntry,
+) {
+	for relPath, entry := range pending {
+		v.hashes[relPath] = entry
+	}
+	deleted := make([]string, 0, len(pendingDeleted))
+	for relPath := range pendingDeleted {
+		deleted = append(deleted, relPath)
+	}
+	if v.store != nil && (len(pending) > 0 || len(deleted) > 0) {
+		changed := make(map[string]HashEntry, len(pending))
+		for relPath, entry := range pending {
+			changed[relPath] = fileEntryToHashEntry(entry)
+		}
+		if err := v.store.Save(ctx, changed, deleted); err != nil {
+			// A failed save only costs a republish after the next restart; it
+			// never blocks publishing.
+			glog.Warningf(
+				"scanner: saving %d hash entries and %d deletions failed: %v",
+				len(pending),
+				len(deleted),
+				err,
+			)
+		}
+	}
+	v.uncommitted = nil
+	v.uncommittedDeleted = nil
+	v.publishIndex()
+}
+
+// abortCycle discards the cycle's bookkeeping after a failed publish: the
+// pending entries were never applied, and the entries removed by collectDeleted
+// are put back so the next cycle emits the same deletions again.
+func (v *vaultScanner) abortCycle(pendingDeleted map[string]fileEntry) {
+	for relPath, entry := range pendingDeleted {
+		v.hashes[relPath] = entry
+	}
+	v.uncommitted = nil
+	v.uncommittedDeleted = nil
+	v.publishIndex()
+}
+
+// waitCommit blocks until the last cycle's Commit or Abort has run, so the
+// scanner's bookkeeping is never mutated by the consumer while the next cycle
+// scans. Returns false when ctx was cancelled.
+func (v *vaultScanner) waitCommit(ctx context.Context) bool {
+	if v.lastCommitDone == nil {
+		return true
+	}
+	select {
+	case <-v.lastCommitDone:
+		v.lastCommitDone = nil
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -344,8 +540,14 @@ func (v *vaultScanner) Run(ctx context.Context, results chan<- ScanResult) error
 			return nil
 		case <-tick:
 			v.RunCycle(ctx, results)
+			if !v.waitCommit(ctx) {
+				return nil
+			}
 		case <-v.trigger:
 			v.RunCycle(ctx, results)
+			if !v.waitCommit(ctx) {
+				return nil
+			}
 		case <-metricsTick:
 			v.sweepCappedIdle(ctx)
 		}
@@ -362,8 +564,10 @@ func (v *vaultScanner) Run(ctx context.Context, results chan<- ScanResult) error
 // cycle did read are still worth publishing.
 func (v *vaultScanner) RunCycle(ctx context.Context, results chan<- ScanResult) {
 	glog.V(3).Infof("scanning %s", v.taskDir)
+	v.ensureStoreLoaded(ctx)
+	v.flushUncommitted()
 
-	changed, deleted, repaired, repairError, listed := v.scanFiles(ctx)
+	changed, deleted, repaired, repairError, listed, pending, pendingDeleted := v.scanFiles(ctx)
 	if !listed {
 		// A cycle that could not list the vault publishes nothing: reporting an
 		// empty result would read downstream as "every task disappeared".
@@ -374,22 +578,51 @@ func (v *vaultScanner) RunCycle(ctx context.Context, results chan<- ScanResult) 
 		glog.Warningf("scan cycle repaired %d task(s) with at least one failure", len(repaired))
 	}
 
-	result := ScanResult{Changed: changed, Deleted: deleted}
+	done := make(chan struct{})
+	result := ScanResult{
+		Changed: changed,
+		Deleted: deleted,
+		Commit: func(ctx context.Context) {
+			v.commitCycle(ctx, pending, pendingDeleted)
+			close(done)
+		},
+		Abort: func() {
+			v.abortCycle(pendingDeleted)
+			close(done)
+		},
+	}
 	select {
 	case results <- result:
+		v.uncommitted = pending
+		v.uncommittedDeleted = pendingDeleted
+		v.lastCommitDone = done
 	default:
+		// The result was dropped, so nothing was published: the cycle's
+		// bookkeeping is discarded and the next cycle recomputes the same diff.
+		for relPath, entry := range pendingDeleted {
+			v.hashes[relPath] = entry
+		}
+		v.lastCommitDone = nil
 	}
 }
 
 func (v *vaultScanner) scanFiles(
 	ctx context.Context,
-) ([]lib.Task, []lib.TaskIdentifier, []string, bool, bool) {
+) ([]lib.Task, []lib.TaskIdentifier, []string, bool, bool, map[string]fileEntry, map[string]fileEntry) {
 	glob := v.taskDir + "/*.md"
 	paths, err := v.ops.listFiles(ctx, glob)
 	if err != nil {
 		glog.Warningf("list %s failed: %v", glob, err)
-		return nil, nil, nil, false, false
+		return nil, nil, nil, false, false, nil, nil
 	}
+	// The cycle's bookkeeping changes are collected in pending and applied by
+	// Commit, only after the cycle's events were published.
+	v.pending = make(map[string]fileEntry)
+	v.pendingDeleted = make(map[string]fileEntry)
+	defer func() {
+		v.pending = nil
+		v.pendingDeleted = nil
+	}()
 	// Build the cycle's path set and prune vanished paths BEFORE processing any
 	// file. isIdentifierUnique answers against v.hashes, so a rename's old path
 	// must be gone from the bookkeeping before the new path is checked; otherwise
@@ -408,7 +641,7 @@ func (v *vaultScanner) scanFiles(
 	for _, relPath := range paths {
 		select {
 		case <-ctx.Done():
-			return nil, nil, nil, false, false
+			return nil, nil, nil, false, false, nil, nil
 		default:
 		}
 		task, wrote, werr := v.processFile(ctx, relPath)
@@ -438,7 +671,7 @@ func (v *vaultScanner) scanFiles(
 	// cycle keeps its init value for the pod's whole life. It is set by
 	// recomputeVaultMetrics instead, on the metrics ticker.
 	v.publishIndex()
-	return changed, deleted, written, writeError, true
+	return changed, deleted, written, writeError, true, v.pending, v.pendingDeleted
 }
 
 // publishIndex rebuilds the identifier→path index from the scanner's bookkeeping and
@@ -461,8 +694,14 @@ func (v *vaultScanner) scanFiles(
 // unreachable while that invariant holds. The multimap exists so that relaxing the
 // invariant fails loudly instead of silently collapsing to one path.
 func (v *vaultScanner) publishIndex() {
-	index := make(map[lib.TaskIdentifier][]string, len(v.hashes))
+	index := make(map[lib.TaskIdentifier][]string, len(v.hashes)+len(v.pending))
 	for relPath, entry := range v.hashes {
+		if entry.taskIdentifier == "" {
+			continue
+		}
+		index[entry.taskIdentifier] = append(index[entry.taskIdentifier], relPath)
+	}
+	for relPath, entry := range v.pending {
 		if entry.taskIdentifier == "" {
 			continue
 		}
@@ -662,7 +901,7 @@ func (v *vaultScanner) processFile(
 		return nil, "", false
 	}
 	hash := sha256.Sum256(content)
-	if existing, ok := v.hashes[relPath]; ok && existing.hash == hash {
+	if existing, ok := v.hashOf(relPath); ok && existing.hash == hash {
 		return nil, "", false
 	}
 	fmYAML, err := extractFrontmatter(ctx, content)
@@ -735,7 +974,7 @@ func (v *vaultScanner) processFile(
 		glog.Warningf("replacing duplicate task_identifier %q in %s", taskID, relPath)
 		return v.repairIdentifier(ctx, relPath, currentFMAssignee, hash, "")
 	}
-	prevEntry := v.hashes[relPath]
+	prevEntry, _ := v.hashOf(relPath)
 	currentPhase := phaseString(frontmatter)
 
 	// Detect empty → named assignee transition (operator re-delegated a parked task).
@@ -747,23 +986,23 @@ func (v *vaultScanner) processFile(
 		if wrote != "" {
 			// Store zero-hash sentinel so next scan re-processes and publishes the task.
 			// Store new assignee so the transition is not re-triggered on the next pass.
-			v.hashes[relPath] = fileEntry{
+			v.setHash(relPath, fileEntry{
 				hash:           [32]byte{},
 				taskIdentifier: lib.TaskIdentifier(taskID),
 				assignee:       currentFMAssignee,
-			}
+			})
 			return nil, wrote, false
 		}
 	}
 
 	// Normal path: update stored entry with current state.
-	v.hashes[relPath] = fileEntry{
+	v.setHash(relPath, fileEntry{
 		hash:           hash,
 		taskIdentifier: lib.TaskIdentifier(taskID),
 		assignee:       currentFMAssignee,
 		capped:         isCappedIdle(frontmatter),
 		phase:          currentPhase,
-	}
+	})
 	if frontmatter.Status() == "" {
 		glog.Errorf("skipping %s: invalid frontmatter: status is empty", relPath)
 		v.metrics.SkippedFilesTotal(metrics.ReasonEmptyStatus).Inc()
@@ -837,17 +1076,17 @@ func (v *vaultScanner) repairIdentifier(
 	if _, err := v.client.ReaddressTask(ctx, address, id, previous); err != nil {
 		glog.Warningf("failed to repair task_identifier for %s: %v", relPath, err)
 		v.metrics.SkippedFilesTotal(metrics.ReasonInjectTaskIdentifierFailed).Inc()
-		v.hashes[relPath] = fileEntry{
+		v.setHash(relPath, fileEntry{
 			hash:     onDiskHash,
 			assignee: currentAssignee,
-		}
+		})
 		return nil, "", true
 	}
-	v.hashes[relPath] = fileEntry{
+	v.setHash(relPath, fileEntry{
 		hash:           [32]byte{},
 		taskIdentifier: lib.TaskIdentifier(id),
 		assignee:       currentAssignee,
-	}
+	})
 	return nil, relPath, false
 }
 
@@ -928,6 +1167,9 @@ func (v *vaultScanner) collectDeleted(
 		default:
 		}
 		if _, ok := seen[relPath]; !ok {
+			if v.pendingDeleted != nil {
+				v.pendingDeleted[relPath] = entry
+			}
 			delete(v.hashes, relPath)
 			// A halted repair has no identifier to record, so its entry carries an
 			// empty lib.TaskIdentifier. Dropping the bookkeeping is correct; emitting
