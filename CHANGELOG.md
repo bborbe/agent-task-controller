@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.39.0
 
 - feat: check the task-file lock through vault-api before the planning-retry escalation write and COMMENT, gated by `LOCK_ENABLED` (default false) — an own-job lock proceeds, another job's lock or a failed check fails closed and retries on the periodic cycle with growing distance for up to 60 minutes; adds `agent_controller_lock_check_total` and `agent_controller_lock_check_retry_total`
 - feat: add the vault-api lock check client in `pkg/lock`, with the live-lock predicate (`SkewMargin = 120s`), tests, and the generated `FakeLockClient`
