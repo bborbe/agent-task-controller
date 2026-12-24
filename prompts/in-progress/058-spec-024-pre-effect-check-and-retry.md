@@ -1,7 +1,8 @@
 ---
-spec: ["024-task-file-lock"]
-status: draft
+status: approved
+spec: [024-task-file-lock]
 created: "2026-12-24T00:20:00Z"
+queued: "2026-12-24T08:43:54Z"
 ---
 
 # Check the lock before the planning-retry escalation and retry it for an hour

@@ -1,7 +1,8 @@
 ---
-spec: ["024-task-file-lock"]
-status: draft
+status: approved
+spec: [024-task-file-lock]
 created: "2026-12-24T00:20:00Z"
+queued: "2026-12-24T08:43:11Z"
 ---
 
 # Add the vault-api lock check client
