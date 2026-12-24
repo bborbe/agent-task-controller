@@ -70,52 +70,82 @@ type kvHashStore struct {
 func (s *kvHashStore) Load(ctx context.Context) (map[string]HashEntry, error) {
 	out := make(map[string]HashEntry)
 	err := s.db.View(ctx, func(ctx context.Context, tx libkv.Tx) error {
-		meta, err := tx.Bucket(ctx, libkv.NewBucketName(hashStoreMetaBucket))
-		if err != nil {
-			if errors.Is(err, libkv.ErrBucketNotFound) {
-				return nil
-			}
-			return err
-		}
-		formatItem, err := meta.Get(ctx, []byte(hashStoreFormatKey))
+		format, err := storedHashFormat(ctx, tx)
 		if err != nil {
 			return err
 		}
-		storedFormat := ""
-		if formatItem.Exists() {
-			if err := formatItem.Value(func(val []byte) error {
-				storedFormat = string(val)
-				return nil
-			}); err != nil {
-				return err
-			}
-		}
-		if storedFormat != s.format {
+		if format != s.format {
 			// Never written, or written under another hash meaning: cold start.
 			return nil
 		}
-		bucket, err := tx.Bucket(ctx, libkv.NewBucketName(hashStoreFilesBucket))
-		if err != nil {
-			if errors.Is(err, libkv.ErrBucketNotFound) {
-				return nil
-			}
-			return err
-		}
-		return libkv.ForEach(ctx, bucket, func(item libkv.Item) error {
-			return item.Value(func(raw []byte) error {
-				var entry HashEntry
-				if err := json.Unmarshal(raw, &entry); err != nil {
-					return errors.Wrapf(ctx, err, "decode hash entry %s", string(item.Key()))
-				}
-				out[string(item.Key())] = entry
-				return nil
-			})
-		})
+		return s.loadEntries(ctx, tx, out)
 	})
 	if err != nil {
 		return nil, errors.Wrap(ctx, err, "load hash store")
 	}
 	return out, nil
+}
+
+// storedHashFormat returns the format recorded in the meta bucket, or "" when
+// the store has never been written.
+func storedHashFormat(ctx context.Context, tx libkv.Tx) (string, error) {
+	meta, err := tx.Bucket(ctx, libkv.NewBucketName(hashStoreMetaBucket))
+	if err != nil {
+		if errors.Is(err, libkv.ErrBucketNotFound) {
+			return "", nil
+		}
+		return "", err
+	}
+	formatItem, err := meta.Get(ctx, []byte(hashStoreFormatKey))
+	if err != nil {
+		return "", err
+	}
+	if !formatItem.Exists() {
+		return "", nil
+	}
+	format := ""
+	if err := formatItem.Value(func(val []byte) error {
+		format = string(val)
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	return format, nil
+}
+
+// loadEntries reads every persisted entry from the files bucket into out.
+func (s *kvHashStore) loadEntries(
+	ctx context.Context,
+	tx libkv.Tx,
+	out map[string]HashEntry,
+) error {
+	bucket, err := tx.Bucket(ctx, libkv.NewBucketName(hashStoreFilesBucket))
+	if err != nil {
+		if errors.Is(err, libkv.ErrBucketNotFound) {
+			return nil
+		}
+		return err
+	}
+	return libkv.ForEach(ctx, bucket, func(item libkv.Item) error {
+		return item.Value(func(raw []byte) error {
+			entry, decodeErr := decodeHashEntry(ctx, string(item.Key()), raw)
+			if decodeErr != nil {
+				return decodeErr
+			}
+			out[string(item.Key())] = entry
+			return nil
+		})
+	})
+}
+
+// decodeHashEntry decodes one stored entry; a value that is not a HashEntry is
+// an error so the caller can treat the store as corrupt.
+func decodeHashEntry(ctx context.Context, relPath string, raw []byte) (HashEntry, error) {
+	var entry HashEntry
+	if err := json.Unmarshal(raw, &entry); err != nil {
+		return HashEntry{}, errors.Wrapf(ctx, err, "decode hash entry %s", relPath)
+	}
+	return entry, nil
 }
 
 func (s *kvHashStore) Save(
