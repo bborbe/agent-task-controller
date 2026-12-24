@@ -1,8 +1,13 @@
 ---
-status: approved
+status: completed
 spec: [024-task-file-lock]
+summary: Pinned the five task-file lock fields to their on-disk values across the result merge, update/increment/create executors, with preservation tests for complete-task, scanner reset, and planning-retry writers.
+execution_id: 4e5a0b13-d062-5e53-ae80-34ad74e5c9aa-exec-057-spec-024-lock-field-authority
+dark-factory-version: dev
 created: "2026-12-24T00:20:00Z"
 queued: "2026-12-24T08:43:42Z"
+started: "2026-12-24T09:01:10Z"
+completed: "2026-12-24T09:18:09Z"
 ---
 
 # Keep the lock fields remote-authoritative in every controller write

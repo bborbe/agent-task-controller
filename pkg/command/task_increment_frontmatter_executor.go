@@ -54,13 +54,7 @@ func NewIncrementFrontmatterExecutor(
 					err,
 				)
 			}
-			if err := frontmatterCommandVaultMismatch(
-				ctx,
-				"increment-frontmatter",
-				cmd.TargetVault,
-				vaultName,
-				cmd.TaskIdentifier,
-			); err != nil {
+			if err := validateIncrementCommand(ctx, cmd, vaultName, m); err != nil {
 				return nil, nil, err
 			}
 			// The identifier IS the address: no path lookup, no working copy.
@@ -124,6 +118,33 @@ func NewIncrementFrontmatterExecutor(
 			return nil, nil, nil
 		},
 	)
+}
+
+// validateIncrementCommand applies the increment command's pre-read guards: the
+// cross-vault routing check and the lock-field refusal. A lock field is refused
+// before any network read, so the handler publishes a Failure result and writes
+// nothing.
+func validateIncrementCommand(
+	ctx context.Context,
+	cmd task.IncrementFrontmatterCommand,
+	vaultName string,
+	m metrics.Metrics,
+) error {
+	if err := frontmatterCommandVaultMismatch(
+		ctx,
+		"increment-frontmatter",
+		cmd.TargetVault,
+		vaultName,
+		cmd.TaskIdentifier,
+	); err != nil {
+		return err
+	}
+	if result.IsLockField(cmd.Field) {
+		glog.Infof("event=lock_field_refused task=%s field=%s", cmd.TaskIdentifier, cmd.Field)
+		m.FrontmatterCommandsTotal("increment-frontmatter", "error").Inc()
+		return errors.Errorf(ctx, "increment-frontmatter refuses lock field %q", cmd.Field)
+	}
+	return nil
 }
 
 // duplicateIncrementError reports a duplicate (job, task) increment as a skipped

@@ -1,0 +1,55 @@
+// Copyright (c) 2026 Benjamin Borbe All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package command_test
+
+import (
+	"flag"
+	"io"
+	"os"
+
+	"github.com/golang/glog"
+	. "github.com/onsi/gomega"
+)
+
+// captureGlogInfo runs fn with glog INFO output captured and returns the captured
+// bytes. glog's -logtostderr defaults to false, so info lines otherwise go to
+// files; setting the flag routes them to stderr, which we redirect to a pipe. The
+// previous flag value is restored alongside os.Stderr so later specs do not inherit
+// glog-on-stderr. A drain goroutine reads the pipe concurrently, so fn can never
+// block on a full 64 KB kernel pipe buffer. Ginkgo runs specs serially, so the
+// global os.Stderr redirect is safe.
+func captureGlogInfo(fn func()) string {
+	oldLogToStderr := flag.Lookup("logtostderr").Value.String()
+	Expect(flag.Set("logtostderr", "true")).To(Succeed())
+	oldStderr := os.Stderr
+	r, w, err := os.Pipe()
+	Expect(err).NotTo(HaveOccurred())
+	os.Stderr = w
+
+	type drainResult struct {
+		out []byte
+		err error
+	}
+	done := make(chan drainResult, 1)
+	go func() {
+		b, rerr := io.ReadAll(r)
+		done <- drainResult{out: b, err: rerr}
+	}()
+
+	fn()
+
+	// Flush glog's buffers into the pipe FIRST, then restore os.Stderr before
+	// closing the writer so glog's flushDaemon goroutine can never write into a
+	// closed pipe mid-read, then close the writer so the drain goroutine sees EOF.
+	glog.Flush()
+	os.Stderr = oldStderr
+	Expect(flag.Set("logtostderr", oldLogToStderr)).To(Succeed())
+	_ = w.Close()
+
+	res := <-done
+	Expect(res.err).NotTo(HaveOccurred())
+	_ = r.Close()
+	return string(res.out)
+}
