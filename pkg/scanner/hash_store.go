@@ -14,11 +14,14 @@ import (
 	libkv "github.com/bborbe/kv"
 )
 
-// HashFormat identifies what the stored hash was computed over. Bump it when the
-// scanner's rendered content changes meaning: a store written under another
-// format is treated as cold rather than compared against a hash of different
-// bytes, so the two meanings never mix.
-const HashFormat = "v1-vaultapi-render"
+// HashFormat identifies what the stored hash was computed over: the scanner
+// renders each task through vault-api's typed read (renderTask) and hashes that
+// rendering, so the vault-api version the rendering was verified against is part
+// of the name. Bump it when a vault-api upgrade changes the rendering (a store
+// written under another format is treated as cold and reset, publishing the whole
+// vault once — the same cost as the mass diff a changed rendering causes anyway,
+// but without mixing two hash meanings in one store).
+const HashFormat = "v1-vaultapi-render-0.96.0"
 
 const (
 	hashStoreFilesBucket = "scanner_files"
