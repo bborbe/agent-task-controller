@@ -392,7 +392,7 @@ func (v *vaultScanner) ensureStoreLoaded(ctx context.Context) {
 	}
 	loaded := make(map[string]fileEntry, len(entries))
 	for relPath, entry := range entries {
-		file, convErr := hashEntryToFileEntry(entry)
+		file, convErr := hashEntryToFileEntry(ctx, entry)
 		if convErr != nil {
 			glog.Warningf(
 				"scanner: hash store entry %s is corrupt, starting empty: %v",
@@ -591,18 +591,25 @@ func (v *vaultScanner) RunCycle(ctx context.Context, results chan<- ScanResult) 
 			close(done)
 		},
 	}
+	// Record the cycle's state before the result is visible to the consumer, so
+	// a Commit or Abort that runs the moment the result arrives cannot race with
+	// this assignment or be undone by it.
+	v.uncommitted = pending
+	v.uncommittedDeleted = pendingDeleted
+	v.lastCommitDone = done
 	select {
 	case results <- result:
-		v.uncommitted = pending
-		v.uncommittedDeleted = pendingDeleted
-		v.lastCommitDone = done
 	default:
-		// The result was dropped, so nothing was published: the cycle's
-		// bookkeeping is discarded and the next cycle recomputes the same diff.
+		// The result was dropped, so nothing was published: treat it like an
+		// Abort — discard the cycle's bookkeeping and rebuild the index — and the
+		// next cycle recomputes the same diff.
+		v.uncommitted = nil
+		v.uncommittedDeleted = nil
+		v.lastCommitDone = nil
 		for relPath, entry := range pendingDeleted {
 			v.hashes[relPath] = entry
 		}
-		v.lastCommitDone = nil
+		v.publishIndex()
 	}
 }
 
@@ -703,6 +710,11 @@ func (v *vaultScanner) publishIndex() {
 	}
 	for relPath, entry := range v.pending {
 		if entry.taskIdentifier == "" {
+			continue
+		}
+		if _, committed := v.hashes[relPath]; committed {
+			// The committed entry for this path is already indexed above; a
+			// pending update replaces it rather than adding a second path.
 			continue
 		}
 		index[entry.taskIdentifier] = append(index[entry.taskIdentifier], relPath)

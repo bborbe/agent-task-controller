@@ -15,13 +15,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/bborbe/agent-task-controller/mocks"
 	"github.com/bborbe/agent-task-controller/pkg/metrics"
 	"github.com/bborbe/agent-task-controller/pkg/scanner"
 )
 
-// recordingHashStore is an in-memory scanner.HashStore that records every Save
-// and Reset, so a test can assert the commit ordering and batching.
-type recordingHashStore struct {
+// hashStoreState is the in-memory content behind a mocks.HashStore, so a test
+// can assert the commit ordering and batching of the generated fake's calls.
+type hashStoreState struct {
 	entries      map[string]scanner.HashEntry
 	saves        int
 	savedChanged []int
@@ -30,52 +31,14 @@ type recordingHashStore struct {
 	loadErr      error
 }
 
-func (s *recordingHashStore) Load(
-	_ context.Context,
-) (map[string]scanner.HashEntry, error) {
-	if s.loadErr != nil {
-		return nil, s.loadErr
-	}
-	out := make(map[string]scanner.HashEntry, len(s.entries))
-	for path, entry := range s.entries {
-		out[path] = entry
-	}
-	return out, nil
-}
-
-func (s *recordingHashStore) Save(
-	_ context.Context,
-	changed map[string]scanner.HashEntry,
-	deleted []string,
-) error {
-	s.saves++
-	s.savedChanged = append(s.savedChanged, len(changed))
-	s.savedDeleted = append(s.savedDeleted, len(deleted))
-	if s.entries == nil {
-		s.entries = make(map[string]scanner.HashEntry)
-	}
-	for path, entry := range changed {
-		s.entries[path] = entry
-	}
-	for _, path := range deleted {
-		delete(s.entries, path)
-	}
-	return nil
-}
-
-func (s *recordingHashStore) Reset(_ context.Context) error {
-	s.resets++
-	s.entries = make(map[string]scanner.HashEntry)
-	return nil
-}
-
 var _ = Describe("VaultScanner persisted hashes", func() {
 	var (
 		ctx     context.Context
 		tmpDir  string
 		taskDir string
 		results chan scanner.ScanResult
-		store   *recordingHashStore
+		store   *mocks.HashStore
+		state   *hashStoreState
 	)
 
 	writeTask := func(name, id, status, assignee, body string) string {
@@ -119,7 +82,43 @@ var _ = Describe("VaultScanner persisted hashes", func() {
 		Expect(os.MkdirAll(filepath.Join(tmpDir, taskDir), 0750)).To(Succeed())
 		mustInitGitRepo(tmpDir)
 		results = make(chan scanner.ScanResult, 1)
-		store = &recordingHashStore{}
+
+		state = &hashStoreState{}
+		store = &mocks.HashStore{}
+		store.LoadStub = func(context.Context) (map[string]scanner.HashEntry, error) {
+			if state.loadErr != nil {
+				return nil, state.loadErr
+			}
+			out := make(map[string]scanner.HashEntry, len(state.entries))
+			for path, entry := range state.entries {
+				out[path] = entry
+			}
+			return out, nil
+		}
+		store.SaveStub = func(
+			_ context.Context,
+			changed map[string]scanner.HashEntry,
+			deleted []string,
+		) error {
+			state.saves++
+			state.savedChanged = append(state.savedChanged, len(changed))
+			state.savedDeleted = append(state.savedDeleted, len(deleted))
+			if state.entries == nil {
+				state.entries = make(map[string]scanner.HashEntry)
+			}
+			for path, entry := range changed {
+				state.entries[path] = entry
+			}
+			for _, path := range deleted {
+				delete(state.entries, path)
+			}
+			return nil
+		}
+		store.ResetStub = func(context.Context) error {
+			state.resets++
+			state.entries = make(map[string]scanner.HashEntry)
+			return nil
+		}
 	})
 
 	AfterEach(func() {
@@ -168,7 +167,7 @@ var _ = Describe("VaultScanner persisted hashes", func() {
 		r2 := cycle(s2)
 		Expect(r2.Changed).To(HaveLen(1))
 		// The process dies here: published, Commit never called.
-		Expect(store.saves).To(Equal(1))
+		Expect(state.saves).To(Equal(1))
 
 		s3 := newScanner()
 		r3 := cycle(s3)
@@ -182,27 +181,46 @@ var _ = Describe("VaultScanner persisted hashes", func() {
 		r1 := cycle(s)
 		Expect(r1.Changed).To(HaveLen(1))
 		r1.Abort()
-		Expect(store.saves).To(Equal(0))
+		Expect(state.saves).To(Equal(0))
 
 		r2 := cycle(s)
 		Expect(r2.Changed).To(HaveLen(1))
 		Expect(r2.Changed[0].TaskIdentifier).To(Equal(lib.TaskIdentifier("11111111-1111-4111-8111-111111111111")))
 		r2.Commit(ctx)
-		Expect(store.saves).To(Equal(1))
+		Expect(state.saves).To(Equal(1))
+	})
+
+	It("publishes again when the consumer aborts the cycle the moment it receives the result", func() {
+		writeTask("task", "11111111-1111-4111-8111-111111111111", "in_progress", "claude", "x")
+		s := newScanner()
+		aborted := make(chan struct{})
+		go func() {
+			defer GinkgoRecover()
+			var r scanner.ScanResult
+			Eventually(results, 5*time.Second).Should(Receive(&r))
+			r.Abort()
+			close(aborted)
+		}()
+		s.RunCycle(ctx, results)
+		Eventually(aborted, 10*time.Second).Should(BeClosed())
+
+		r := cycle(s)
+		Expect(r.Changed).To(HaveLen(1))
+		r.Commit(ctx)
 	})
 
 	It("starts empty and publishes everything once when the store is corrupt", func() {
 		writeTask("a", "11111111-1111-4111-8111-111111111111", "in_progress", "claude", "a")
 		writeTask("b", "22222222-2222-4222-8222-222222222222", "in_progress", "claude", "b")
-		store.loadErr = errors.New("corrupt store")
+		state.loadErr = errors.New("corrupt store")
 
 		s1 := newScanner()
 		r1 := cycle(s1)
 		Expect(r1.Changed).To(HaveLen(2))
-		Expect(store.resets).To(Equal(1))
+		Expect(state.resets).To(Equal(1))
 		r1.Commit(ctx)
 
-		store.loadErr = nil
+		state.loadErr = nil
 		s2 := newScanner()
 		r2 := cycle(s2)
 		Expect(r2.Changed).To(BeEmpty())
@@ -216,7 +234,7 @@ var _ = Describe("VaultScanner persisted hashes", func() {
 		r := cycle(s)
 		Expect(r.Changed).To(HaveLen(3))
 		r.Commit(ctx)
-		Expect(store.saves).To(Equal(1))
-		Expect(store.savedChanged).To(Equal([]int{3}))
+		Expect(state.saves).To(Equal(1))
+		Expect(state.savedChanged).To(Equal([]int{3}))
 	})
 })

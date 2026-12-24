@@ -39,6 +39,8 @@ type HashEntry struct {
 	Phase          string `json:"phase"`
 }
 
+//counterfeiter:generate -o ../../mocks/hash_store.go --fake-name HashStore . HashStore
+
 // HashStore persists the scanner's per-file hash bookkeeping across restarts.
 // The scanner reads it once at start and saves one batch per committed scan
 // cycle, so a restart republishes only what changed while the controller was
@@ -69,21 +71,50 @@ type kvHashStore struct {
 
 func (s *kvHashStore) Load(ctx context.Context) (map[string]HashEntry, error) {
 	out := make(map[string]HashEntry)
+	format := ""
 	err := s.db.View(ctx, func(ctx context.Context, tx libkv.Tx) error {
-		format, err := storedHashFormat(ctx, tx)
-		if err != nil {
-			return err
+		var formatErr error
+		format, formatErr = storedHashFormat(ctx, tx)
+		return formatErr
+	})
+	if err != nil {
+		return nil, errors.Wrap(ctx, err, "load hash store")
+	}
+	if format != s.format {
+		// Never written, or written under another hash meaning: clear the stale
+		// entries and record this format, so the store starts cold and no old
+		// entry survives to be compared against a hash of different bytes.
+		if err := s.resetForFormat(ctx); err != nil {
+			return nil, errors.Wrap(ctx, err, "reset hash store for format")
 		}
-		if format != s.format {
-			// Never written, or written under another hash meaning: cold start.
-			return nil
-		}
+		return out, nil
+	}
+	err = s.db.View(ctx, func(ctx context.Context, tx libkv.Tx) error {
 		return s.loadEntries(ctx, tx, out)
 	})
 	if err != nil {
 		return nil, errors.Wrap(ctx, err, "load hash store")
 	}
 	return out, nil
+}
+
+// resetForFormat clears every stale entry and records this store's format in
+// one transaction. A cold store (no buckets) is simply stamped.
+func (s *kvHashStore) resetForFormat(ctx context.Context) error {
+	return s.db.Update(ctx, func(ctx context.Context, tx libkv.Tx) error {
+		if err := tx.DeleteBucket(ctx, libkv.NewBucketName(hashStoreFilesBucket)); err != nil &&
+			!errors.Is(err, libkv.ErrBucketNotFound) {
+			return err
+		}
+		meta, err := tx.CreateBucketIfNotExists(
+			ctx,
+			libkv.NewBucketName(hashStoreMetaBucket),
+		)
+		if err != nil {
+			return err
+		}
+		return meta.Put(ctx, []byte(hashStoreFormatKey), []byte(s.format))
+	})
 }
 
 // storedHashFormat returns the format recorded in the meta bucket, or "" when
@@ -227,15 +258,15 @@ func fileEntryToHashEntry(entry fileEntry) HashEntry {
 // hashEntryToFileEntry converts a persisted entry back into the scanner's
 // bookkeeping. A hash that is not valid hex is an error, so a corrupt store is
 // reported rather than silently compared as an empty hash.
-func hashEntryToFileEntry(entry HashEntry) (fileEntry, error) {
+func hashEntryToFileEntry(ctx context.Context, entry HashEntry) (fileEntry, error) {
 	raw, err := hex.DecodeString(entry.Hash)
 	if err != nil {
-		return fileEntry{}, errors.Wrapf(context.Background(), err, "decode hash %q", entry.Hash)
+		return fileEntry{}, errors.Wrapf(ctx, err, "decode hash %q", entry.Hash)
 	}
 	var hash [32]byte
 	if len(raw) != len(hash) {
 		return fileEntry{}, errors.Errorf(
-			context.Background(),
+			ctx,
 			"hash has %d bytes, want %d",
 			len(raw),
 			len(hash),
