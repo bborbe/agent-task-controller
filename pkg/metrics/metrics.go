@@ -19,6 +19,8 @@ type Metrics interface {
 	ScanCyclesTotal(outcome string) prometheus.Counter
 	TasksPublishedTotal(outcome string) prometheus.Counter
 	PlanningRetryTotal(result string) prometheus.Counter
+	LockCheckTotal(result string) prometheus.Counter
+	LockCheckRetryTotal(result string) prometheus.Counter
 	ResultsWrittenTotal(outcome string) prometheus.Counter
 	GitPushTotal(outcome string) prometheus.Counter
 	ConflictResolutionsTotal() prometheus.Counter
@@ -65,6 +67,14 @@ func (m *defaultMetrics) TasksPublishedTotal(outcome string) prometheus.Counter 
 
 func (m *defaultMetrics) PlanningRetryTotal(result string) prometheus.Counter {
 	return PlanningRetryTotal.WithLabelValues(result)
+}
+
+func (m *defaultMetrics) LockCheckTotal(result string) prometheus.Counter {
+	return LockCheckTotal.WithLabelValues(result)
+}
+
+func (m *defaultMetrics) LockCheckRetryTotal(result string) prometheus.Counter {
+	return LockCheckRetryTotal.WithLabelValues(result)
 }
 
 func (m *defaultMetrics) ResultsWrittenTotal(outcome string) prometheus.Counter {
@@ -148,6 +158,26 @@ var PlanningRetryTotal = promauto.NewCounterVec(
 	prometheus.CounterOpts{
 		Name: "agent_controller_planning_retry_total",
 		Help: "Total number of controller-side pr-review planning-retry gate outcomes, by result.",
+	},
+	[]string{"result"},
+)
+
+// LockCheckTotal counts pre-effect task-file lock check outcomes by result
+// ("free" | "own_job" | "locked" | "error").
+var LockCheckTotal = promauto.NewCounterVec(
+	prometheus.CounterOpts{
+		Name: "agent_controller_lock_check_total",
+		Help: "Total number of pre-effect task-file lock checks, by result.",
+	},
+	[]string{"result"},
+)
+
+// LockCheckRetryTotal counts bounded lock-check retry outcomes by result
+// ("retried" | "succeeded" | "exhausted").
+var LockCheckRetryTotal = promauto.NewCounterVec(
+	prometheus.CounterOpts{
+		Name: "agent_controller_lock_check_retry_total",
+		Help: "Total number of lock-check retry outcomes, by result.",
 	},
 	[]string{"result"},
 )
@@ -457,6 +487,15 @@ func init() {
 
 	PlanningRetryTotal.WithLabelValues("retry").Add(0)
 	PlanningRetryTotal.WithLabelValues("exhausted").Add(0)
+
+	LockCheckTotal.WithLabelValues("free").Add(0)
+	LockCheckTotal.WithLabelValues("own_job").Add(0)
+	LockCheckTotal.WithLabelValues("locked").Add(0)
+	LockCheckTotal.WithLabelValues("error").Add(0)
+
+	LockCheckRetryTotal.WithLabelValues("retried").Add(0)
+	LockCheckRetryTotal.WithLabelValues("succeeded").Add(0)
+	LockCheckRetryTotal.WithLabelValues("exhausted").Add(0)
 
 	GitPushTotal.WithLabelValues("success").Add(0)
 	GitPushTotal.WithLabelValues("retry_success").Add(0)

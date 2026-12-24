@@ -85,6 +85,28 @@ type Metrics struct {
 	kafkaConsumePausedTotalReturnsOnCall map[int]struct {
 		result1 prometheus.Counter
 	}
+	LockCheckRetryTotalStub        func(string) prometheus.Counter
+	lockCheckRetryTotalMutex       sync.RWMutex
+	lockCheckRetryTotalArgsForCall []struct {
+		arg1 string
+	}
+	lockCheckRetryTotalReturns struct {
+		result1 prometheus.Counter
+	}
+	lockCheckRetryTotalReturnsOnCall map[int]struct {
+		result1 prometheus.Counter
+	}
+	LockCheckTotalStub        func(string) prometheus.Counter
+	lockCheckTotalMutex       sync.RWMutex
+	lockCheckTotalArgsForCall []struct {
+		arg1 string
+	}
+	lockCheckTotalReturns struct {
+		result1 prometheus.Counter
+	}
+	lockCheckTotalReturnsOnCall map[int]struct {
+		result1 prometheus.Counter
+	}
 	OpenTasksStub        func() *prometheus.GaugeVec
 	openTasksMutex       sync.RWMutex
 	openTasksArgsForCall []struct {
@@ -599,6 +621,128 @@ func (fake *Metrics) KafkaConsumePausedTotalReturnsOnCall(i int, result1 prometh
 		})
 	}
 	fake.kafkaConsumePausedTotalReturnsOnCall[i] = struct {
+		result1 prometheus.Counter
+	}{result1}
+}
+
+func (fake *Metrics) LockCheckRetryTotal(arg1 string) prometheus.Counter {
+	fake.lockCheckRetryTotalMutex.Lock()
+	ret, specificReturn := fake.lockCheckRetryTotalReturnsOnCall[len(fake.lockCheckRetryTotalArgsForCall)]
+	fake.lockCheckRetryTotalArgsForCall = append(fake.lockCheckRetryTotalArgsForCall, struct {
+		arg1 string
+	}{arg1})
+	stub := fake.LockCheckRetryTotalStub
+	fakeReturns := fake.lockCheckRetryTotalReturns
+	fake.recordInvocation("LockCheckRetryTotal", []interface{}{arg1})
+	fake.lockCheckRetryTotalMutex.Unlock()
+	if stub != nil {
+		return stub(arg1)
+	}
+	if specificReturn {
+		return ret.result1
+	}
+	return fakeReturns.result1
+}
+
+func (fake *Metrics) LockCheckRetryTotalCallCount() int {
+	fake.lockCheckRetryTotalMutex.RLock()
+	defer fake.lockCheckRetryTotalMutex.RUnlock()
+	return len(fake.lockCheckRetryTotalArgsForCall)
+}
+
+func (fake *Metrics) LockCheckRetryTotalCalls(stub func(string) prometheus.Counter) {
+	fake.lockCheckRetryTotalMutex.Lock()
+	defer fake.lockCheckRetryTotalMutex.Unlock()
+	fake.LockCheckRetryTotalStub = stub
+}
+
+func (fake *Metrics) LockCheckRetryTotalArgsForCall(i int) string {
+	fake.lockCheckRetryTotalMutex.RLock()
+	defer fake.lockCheckRetryTotalMutex.RUnlock()
+	argsForCall := fake.lockCheckRetryTotalArgsForCall[i]
+	return argsForCall.arg1
+}
+
+func (fake *Metrics) LockCheckRetryTotalReturns(result1 prometheus.Counter) {
+	fake.lockCheckRetryTotalMutex.Lock()
+	defer fake.lockCheckRetryTotalMutex.Unlock()
+	fake.LockCheckRetryTotalStub = nil
+	fake.lockCheckRetryTotalReturns = struct {
+		result1 prometheus.Counter
+	}{result1}
+}
+
+func (fake *Metrics) LockCheckRetryTotalReturnsOnCall(i int, result1 prometheus.Counter) {
+	fake.lockCheckRetryTotalMutex.Lock()
+	defer fake.lockCheckRetryTotalMutex.Unlock()
+	fake.LockCheckRetryTotalStub = nil
+	if fake.lockCheckRetryTotalReturnsOnCall == nil {
+		fake.lockCheckRetryTotalReturnsOnCall = make(map[int]struct {
+			result1 prometheus.Counter
+		})
+	}
+	fake.lockCheckRetryTotalReturnsOnCall[i] = struct {
+		result1 prometheus.Counter
+	}{result1}
+}
+
+func (fake *Metrics) LockCheckTotal(arg1 string) prometheus.Counter {
+	fake.lockCheckTotalMutex.Lock()
+	ret, specificReturn := fake.lockCheckTotalReturnsOnCall[len(fake.lockCheckTotalArgsForCall)]
+	fake.lockCheckTotalArgsForCall = append(fake.lockCheckTotalArgsForCall, struct {
+		arg1 string
+	}{arg1})
+	stub := fake.LockCheckTotalStub
+	fakeReturns := fake.lockCheckTotalReturns
+	fake.recordInvocation("LockCheckTotal", []interface{}{arg1})
+	fake.lockCheckTotalMutex.Unlock()
+	if stub != nil {
+		return stub(arg1)
+	}
+	if specificReturn {
+		return ret.result1
+	}
+	return fakeReturns.result1
+}
+
+func (fake *Metrics) LockCheckTotalCallCount() int {
+	fake.lockCheckTotalMutex.RLock()
+	defer fake.lockCheckTotalMutex.RUnlock()
+	return len(fake.lockCheckTotalArgsForCall)
+}
+
+func (fake *Metrics) LockCheckTotalCalls(stub func(string) prometheus.Counter) {
+	fake.lockCheckTotalMutex.Lock()
+	defer fake.lockCheckTotalMutex.Unlock()
+	fake.LockCheckTotalStub = stub
+}
+
+func (fake *Metrics) LockCheckTotalArgsForCall(i int) string {
+	fake.lockCheckTotalMutex.RLock()
+	defer fake.lockCheckTotalMutex.RUnlock()
+	argsForCall := fake.lockCheckTotalArgsForCall[i]
+	return argsForCall.arg1
+}
+
+func (fake *Metrics) LockCheckTotalReturns(result1 prometheus.Counter) {
+	fake.lockCheckTotalMutex.Lock()
+	defer fake.lockCheckTotalMutex.Unlock()
+	fake.LockCheckTotalStub = nil
+	fake.lockCheckTotalReturns = struct {
+		result1 prometheus.Counter
+	}{result1}
+}
+
+func (fake *Metrics) LockCheckTotalReturnsOnCall(i int, result1 prometheus.Counter) {
+	fake.lockCheckTotalMutex.Lock()
+	defer fake.lockCheckTotalMutex.Unlock()
+	fake.LockCheckTotalStub = nil
+	if fake.lockCheckTotalReturnsOnCall == nil {
+		fake.lockCheckTotalReturnsOnCall = make(map[int]struct {
+			result1 prometheus.Counter
+		})
+	}
+	fake.lockCheckTotalReturnsOnCall[i] = struct {
 		result1 prometheus.Counter
 	}{result1}
 }

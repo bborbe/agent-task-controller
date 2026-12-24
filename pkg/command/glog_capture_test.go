@@ -21,6 +21,16 @@ import (
 // block on a full 64 KB kernel pipe buffer. Ginkgo runs specs serially, so the
 // global os.Stderr redirect is safe.
 func captureGlogInfo(fn func()) string {
+	return captureGlogOutput(fn)
+}
+
+// captureGlogWarnings mirrors the scanner's helper: it captures glog WARNING (and
+// INFO) output written to stderr while fn runs, for event assertions.
+func captureGlogWarnings(fn func()) string {
+	return captureGlogOutput(fn)
+}
+
+func captureGlogOutput(fn func()) string {
 	oldLogToStderr := flag.Lookup("logtostderr").Value.String()
 	Expect(flag.Set("logtostderr", "true")).To(Succeed())
 	oldStderr := os.Stderr

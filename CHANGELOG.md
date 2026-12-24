@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- feat: check the task-file lock through vault-api before the planning-retry escalation write and COMMENT, gated by `LOCK_ENABLED` (default false) — an own-job lock proceeds, another job's lock or a failed check fails closed and retries on the periodic cycle with growing distance for up to 60 minutes; adds `agent_controller_lock_check_total` and `agent_controller_lock_check_retry_total`
 - feat: add the vault-api lock check client in `pkg/lock`, with the live-lock predicate (`SkewMargin = 120s`), tests, and the generated `FakeLockClient`
 - feat: keep the five task-file lock fields (`lock_cluster`, `lock_job`, `lock_id`, `lock_valid_until`, `lock_keys`) remote-authoritative in every controller write — the result merge pins them to their on-disk values verbatim (never unioning `lock_keys`), `update-frontmatter` drops lock-key updates, `increment-frontmatter` refuses a lock field before any read, and `create-task` strips lock keys; complete-task, the scanner counter reset and the planning-retry writes leave them untouched
 

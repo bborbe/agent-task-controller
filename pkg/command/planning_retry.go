@@ -7,8 +7,10 @@ package command
 import (
 	"context"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/golang/glog"
 	"github.com/google/uuid"
 
+	"github.com/bborbe/agent-task-controller/pkg/lock"
 	"github.com/bborbe/agent-task-controller/pkg/metrics"
 	"github.com/bborbe/agent-task-controller/pkg/prcomment"
 	"github.com/bborbe/agent-task-controller/pkg/result"
@@ -29,6 +32,24 @@ import (
 // retries. Invariant per spec 003 — never an env var, CLI flag, config field,
 // or CRD field.
 const maxControllerPlanningRetries = 3
+
+// Lock-check retry schedule: delays 1, 2, 4, 8 minutes, then every 10 minutes,
+// bounded by a 60-minute window from the first suppression.
+const (
+	lockRetryInitialDelay = time.Minute
+	lockRetryWindow       = 60 * time.Minute
+)
+
+var lockRetryDelays = []time.Duration{
+	1 * time.Minute,
+	2 * time.Minute,
+	4 * time.Minute,
+	8 * time.Minute,
+	10 * time.Minute,
+	10 * time.Minute,
+	10 * time.Minute,
+	10 * time.Minute,
+}
 
 //counterfeiter:generate -o ../../mocks/planning_retry_gate.go --fake-name PlanningRetryGate . PlanningRetryGate
 
@@ -42,13 +63,19 @@ const maxControllerPlanningRetries = 3
 // WriteResult path.
 type PlanningRetryGate interface {
 	Handle(ctx context.Context, req lib.Task) (handled bool, err error)
+	// RetryPending re-checks the pending suppressed escalations whose next attempt is
+	// due and performs the escalation write and COMMENT for the ones now allowed.
+	RetryPending(ctx context.Context)
+	// RunRetryLoop calls RetryPending every interval until ctx is done.
+	RunRetryLoop(ctx context.Context, interval time.Duration) error
 }
 
 // NewPlanningRetryGate constructs the gate. vaultName is the controller's
 // VAULT_NAME, used to heal legacy task files that lack a target_vault stamp.
 // taskDir is only used to render the human-facing PR comment, which names the
 // task by a path-shaped string; the write itself addresses the task by
-// identifier.
+// identifier. lockClient and lockEnabled gate the pre-effect lock check; when
+// lockEnabled is false no check is made and no retry loop runs.
 func NewPlanningRetryGate(
 	client vaultapi.Client,
 	taskDir string,
@@ -57,6 +84,8 @@ func NewPlanningRetryGate(
 	prCommenter prcomment.PRCommenter,
 	m metrics.Metrics,
 	humans result.HumanAssignees,
+	lockClient lock.Client,
+	lockEnabled bool,
 ) PlanningRetryGate {
 	return &planningRetryGate{
 		client:          client,
@@ -66,6 +95,9 @@ func NewPlanningRetryGate(
 		prCommenter:     prCommenter,
 		metrics:         m,
 		humanAssignees:  humans,
+		lockClient:      lockClient,
+		lockEnabled:     lockEnabled,
+		pending:         make(map[string]*pendingLockRetry),
 	}
 }
 
@@ -79,6 +111,21 @@ type planningRetryGate struct {
 	// humanAssignees names the assignee values that are human owners, so the
 	// human_review chokepoint retains them instead of clearing them.
 	humanAssignees result.HumanAssignees
+	lockClient     lock.Client
+	lockEnabled    bool
+	pendingMu      sync.Mutex
+	pending        map[string]*pendingLockRetry
+}
+
+// pendingLockRetry is one suppressed escalation waiting for the lock to clear.
+// taskID is the identifier from the fresh read that produced the suppression.
+type pendingLockRetry struct {
+	taskID              string
+	req                 lib.Task
+	reason              string
+	attempt             int
+	nextAttemptAt       time.Time
+	initialSuppressedAt time.Time
 }
 
 func (g *planningRetryGate) Handle(ctx context.Context, req lib.Task) (handled bool, err error) {
@@ -295,8 +342,98 @@ func (g *planningRetryGate) escalate(
 		return true, nil
 	}
 
+	if g.lockEnabled && g.suppressOnLock(ctx, current, req, reason) {
+		return true, nil
+	}
+
+	if err := g.applyEscalation(
+		ctx,
+		current,
+		req,
+		reason,
+		fields,
+		newBody,
+		firstEscalation,
+	); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// lockCheckOutcome is the classification of one lock check.
+type lockCheckOutcome string
+
+const (
+	lockCheckOutcomeFree   lockCheckOutcome = "free"
+	lockCheckOutcomeOwnJob lockCheckOutcome = "own_job"
+	lockCheckOutcomeLocked lockCheckOutcome = "locked"
+	lockCheckOutcomeError  lockCheckOutcome = "error"
+)
+
+// suppressOnLock runs the pre-effect check and reports whether the escalation
+// must be suppressed. It counts the check outcome, logs the skip/failure event
+// and records a pending retry on suppression.
+func (g *planningRetryGate) suppressOnLock(
+	ctx context.Context,
+	current *vaultapi.Task,
+	req lib.Task,
+	reason string,
+) bool {
+	outcome, lockJob, checkErr := g.checkLock(ctx, current)
+	switch outcome {
+	case lockCheckOutcomeFree, lockCheckOutcomeOwnJob:
+		return false
+	case lockCheckOutcomeLocked:
+		glog.Infof("event=lock_check_skipped task=%s lock_job=%s", current.ID, lockJob)
+	case lockCheckOutcomeError:
+		glog.Warningf("event=lock_check_failed task=%s err=%v", current.ID, checkErr)
+	}
+	g.addPendingLockRetry(current.ID, req, reason)
+	return true
+}
+
+// checkLock calls the lock client and classifies the answer with the own-job
+// rule. A live lock held by the very job that delivered the result is allowed;
+// any other live lock or any check failure fails closed.
+func (g *planningRetryGate) checkLock(
+	ctx context.Context,
+	current *vaultapi.Task,
+) (lockCheckOutcome, string, error) {
+	state, err := g.lockClient.Check(ctx, current.ID)
+	if err != nil {
+		g.metrics.LockCheckTotal(string(lockCheckOutcomeError)).Inc()
+		return lockCheckOutcomeError, "", err
+	}
+	now := g.currentDateTime.Now().UTC().Time()
+	if lock.Free(state) || lock.Expired(state, now) {
+		g.metrics.LockCheckTotal(string(lockCheckOutcomeFree)).Inc()
+		return lockCheckOutcomeFree, state.LockJob, nil
+	}
+	currentJob := lib.TaskFrontmatter(current.Frontmatter).CurrentJob()
+	if lock.Live(state, now) && state.LockJob != "" && currentJob != "" &&
+		state.LockJob == currentJob {
+		g.metrics.LockCheckTotal(string(lockCheckOutcomeOwnJob)).Inc()
+		return lockCheckOutcomeOwnJob, state.LockJob, nil
+	}
+	g.metrics.LockCheckTotal(string(lockCheckOutcomeLocked)).Inc()
+	return lockCheckOutcomeLocked, state.LockJob, nil
+}
+
+// applyEscalation performs the escalation write and, on the first escalation,
+// posts the COMMENT and counts the exhausted metric. escalate and RetryPending
+// share this one helper so the single-write and single-comment guard is the
+// same code path.
+func (g *planningRetryGate) applyEscalation(
+	ctx context.Context,
+	current *vaultapi.Task,
+	req lib.Task,
+	reason string,
+	fields map[string]any,
+	newBody string,
+	firstEscalation bool,
+) error {
 	if _, err := g.client.PatchTaskWithBody(ctx, current.ID, fields, newBody); err != nil {
-		return false, errors.Wrapf(
+		return errors.Wrapf(
 			ctx,
 			err,
 			"planning-retry: escalation write for task %s",
@@ -325,8 +462,204 @@ func (g *planningRetryGate) escalate(
 			req.TaskIdentifier,
 		)
 	}
+	return nil
+}
 
-	return true, nil
+// addPendingLockRetry records a suppressed escalation. A second suppression for
+// a task that already has a pending entry leaves the existing entry unchanged.
+func (g *planningRetryGate) addPendingLockRetry(taskID string, req lib.Task, reason string) {
+	now := g.currentDateTime.Now().UTC().Time()
+	g.pendingMu.Lock()
+	defer g.pendingMu.Unlock()
+	if _, exists := g.pending[taskID]; exists {
+		return
+	}
+	g.pending[taskID] = &pendingLockRetry{
+		taskID:              taskID,
+		req:                 req,
+		reason:              reason,
+		attempt:             0,
+		nextAttemptAt:       now.Add(lockRetryInitialDelay),
+		initialSuppressedAt: now,
+	}
+}
+
+// RetryPending re-checks due pending escalations. The snapshot is taken under
+// the mutex and released before any network call; each entry is updated or
+// dropped under a fresh lock.
+func (g *planningRetryGate) RetryPending(ctx context.Context) {
+	if !g.lockEnabled || g.lockClient == nil {
+		return
+	}
+	now := g.currentDateTime.Now().UTC().Time()
+	for _, entry := range g.snapshotDueLockRetries(now) {
+		if ctx.Err() != nil {
+			return
+		}
+		g.retryPendingEntry(ctx, entry, now)
+	}
+}
+
+func (g *planningRetryGate) snapshotDueLockRetries(now time.Time) []pendingLockRetry {
+	g.pendingMu.Lock()
+	defer g.pendingMu.Unlock()
+	due := make([]pendingLockRetry, 0, len(g.pending))
+	for _, entry := range g.pending {
+		if entry.nextAttemptAt.After(now) {
+			continue
+		}
+		due = append(due, *entry)
+	}
+	sort.Slice(due, func(i, j int) bool {
+		if due[i].nextAttemptAt.Equal(due[j].nextAttemptAt) {
+			return due[i].taskID < due[j].taskID
+		}
+		return due[i].nextAttemptAt.Before(due[j].nextAttemptAt)
+	})
+	return due
+}
+
+func (g *planningRetryGate) retryPendingEntry(
+	ctx context.Context,
+	entry pendingLockRetry,
+	now time.Time,
+) {
+	current, err := g.client.ReadTask(ctx, entry.taskID)
+	if err != nil {
+		if errors.Is(err, vaultapi.ErrNotFound) {
+			g.dropPendingLockRetry(entry.taskID)
+			return
+		}
+		glog.Warningf(
+			"event=lock_check_retry_read_failed task=%s err=%v",
+			entry.taskID,
+			err,
+		)
+		return
+	}
+	if !isPlanningPhase(current) || hasTerminalRetryMarker(current.Body) {
+		g.dropPendingLockRetry(entry.taskID)
+		return
+	}
+	outcome, _, checkErr := g.checkLock(ctx, current)
+	switch outcome {
+	case lockCheckOutcomeFree, lockCheckOutcomeOwnJob:
+		g.retryEscalation(ctx, entry, current, now)
+	case lockCheckOutcomeLocked:
+		g.reschedulePendingLockRetry(entry, now)
+	case lockCheckOutcomeError:
+		glog.Warningf("event=lock_check_failed task=%s err=%v", current.ID, checkErr)
+		g.reschedulePendingLockRetry(entry, now)
+	}
+}
+
+func (g *planningRetryGate) retryEscalation(
+	ctx context.Context,
+	entry pendingLockRetry,
+	current *vaultapi.Task,
+	now time.Time,
+) {
+	ts := now.UTC().Format(time.RFC3339)
+	fields, newBody, firstEscalation, changed := g.buildEscalationChange(
+		current,
+		entry.reason,
+		ts,
+	)
+	if !changed {
+		g.dropPendingLockRetry(entry.taskID)
+		return
+	}
+	if err := g.applyEscalation(
+		ctx,
+		current,
+		entry.req,
+		entry.reason,
+		fields,
+		newBody,
+		firstEscalation,
+	); err != nil {
+		glog.Warningf(
+			"event=lock_check_retry_write_failed task=%s err=%v",
+			entry.taskID,
+			err,
+		)
+		return
+	}
+	g.metrics.LockCheckRetryTotal("succeeded").Inc()
+	g.dropPendingLockRetry(entry.taskID)
+}
+
+func (g *planningRetryGate) reschedulePendingLockRetry(
+	entry pendingLockRetry,
+	now time.Time,
+) {
+	g.metrics.LockCheckRetryTotal("retried").Inc()
+	attempt := entry.attempt + 1
+	delayIndex := attempt
+	if delayIndex >= len(lockRetryDelays) {
+		delayIndex = len(lockRetryDelays) - 1
+	}
+	nextAttemptAt := now.Add(lockRetryDelays[delayIndex])
+	if nextAttemptAt.After(entry.initialSuppressedAt.Add(lockRetryWindow)) {
+		glog.Warningf("event=lock_check_retry_exhausted task=%s", entry.taskID)
+		g.metrics.LockCheckRetryTotal("exhausted").Inc()
+		g.dropPendingLockRetry(entry.taskID)
+		return
+	}
+	g.updatePendingLockRetry(entry.taskID, func(pending *pendingLockRetry) {
+		pending.attempt = attempt
+		pending.nextAttemptAt = nextAttemptAt
+	})
+}
+
+func (g *planningRetryGate) updatePendingLockRetry(
+	taskID string,
+	update func(*pendingLockRetry),
+) {
+	g.pendingMu.Lock()
+	defer g.pendingMu.Unlock()
+	if entry, ok := g.pending[taskID]; ok {
+		update(entry)
+	}
+}
+
+func (g *planningRetryGate) dropPendingLockRetry(taskID string) {
+	g.pendingMu.Lock()
+	defer g.pendingMu.Unlock()
+	delete(g.pending, taskID)
+}
+
+// RunRetryLoop calls RetryPending every interval until ctx is done.
+func (g *planningRetryGate) RunRetryLoop(ctx context.Context, interval time.Duration) error {
+	if interval <= 0 {
+		<-ctx.Done()
+		return nil
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			g.RetryPending(ctx)
+		}
+	}
+}
+
+func isPlanningPhase(current *vaultapi.Task) bool {
+	phase := lib.TaskFrontmatter(current.Frontmatter).Phase()
+	return phase != nil && phase.String() == domain.TaskPhasePlanning.String()
+}
+
+func hasTerminalRetryMarker(body string) bool {
+	for _, line := range strings.Split(body, "\n") {
+		trimmed := strings.TrimPrefix(strings.TrimSpace(line), "- ")
+		if strings.HasPrefix(trimmed, "retry 3/3:") {
+			return true
+		}
+	}
+	return false
 }
 
 // buildEscalationChange computes the field set and body for the escalation
@@ -346,14 +679,7 @@ func (g *planningRetryGate) buildEscalationChange(
 		return nil, "", false, false
 	}
 
-	firstEscalation = true
-	// Idempotency: check if terminal retry line already present
-	for _, line := range strings.Split(current.Body, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "retry 3/3:") {
-			firstEscalation = false
-			break
-		}
-	}
+	firstEscalation = !hasTerminalRetryMarker(current.Body)
 
 	body = current.Body
 	if firstEscalation {

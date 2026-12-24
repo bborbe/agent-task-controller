@@ -1,8 +1,13 @@
 ---
-status: approved
+status: completed
 spec: [024-task-file-lock]
+summary: Implemented the pre-effect task-file lock check with the own-job rule, bounded 60-minute retry loop, LOCK_ENABLED wiring, lock-check metrics, tests, design doc update, and changelog entry.
+execution_id: 4e5a0b13-d062-5e53-ae80-34ad74e5c9aa-exec-058-spec-024-pre-effect-check-and-retry
+dark-factory-version: dev
 created: "2026-12-24T00:20:00Z"
 queued: "2026-12-24T08:43:54Z"
+started: "2026-12-24T09:18:10Z"
+completed: "2026-12-24T09:30:27Z"
 ---
 
 # Check the lock before the planning-retry escalation and retry it for an hour

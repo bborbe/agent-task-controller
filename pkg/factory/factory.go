@@ -17,6 +17,7 @@ import (
 	libtime "github.com/bborbe/time"
 
 	"github.com/bborbe/agent-task-controller/pkg/command"
+	"github.com/bborbe/agent-task-controller/pkg/lock"
 	"github.com/bborbe/agent-task-controller/pkg/metrics"
 	"github.com/bborbe/agent-task-controller/pkg/prcomment"
 	"github.com/bborbe/agent-task-controller/pkg/result"
@@ -58,9 +59,11 @@ func CreateCommandConsumer(
 	m metrics.Metrics,
 	humans result.HumanAssignees,
 	verifier command.WriteVerifier,
-) (run.Func, run.Func) {
+	lockClient lock.Client,
+	lockEnabled bool,
+) (run.Func, run.Func, command.PlanningRetryGate) {
 	park := command.NewCommandPark(db)
-	executors, createTaskExecutor := newCommandExecutors(
+	executors, createTaskExecutor, retryGate := newCommandExecutors(
 		vaultClient,
 		taskDir,
 		vaultName,
@@ -73,6 +76,8 @@ func CreateCommandConsumer(
 		m,
 		humans,
 		park,
+		lockClient,
+		lockEnabled,
 	)
 	// Composed by hand rather than through cdb.RunCommandConsumerTx; the reasons live with the
 	// composition in newCommandConsumerFunc.
@@ -111,7 +116,7 @@ func CreateCommandConsumer(
 		currentDateTime,
 		m,
 	)
-	return consumer, redriver.Run
+	return consumer, redriver.Run, retryGate
 }
 
 // newCommandExecutors returns the executor set the command handler dispatches by
@@ -134,7 +139,9 @@ func newCommandExecutors(
 	m metrics.Metrics,
 	humans result.HumanAssignees,
 	park command.CommandPark,
-) (cdb.CommandObjectExecutorTxs, cdb.CommandObjectExecutorTx) {
+	lockClient lock.Client,
+	lockEnabled bool,
+) (cdb.CommandObjectExecutorTxs, cdb.CommandObjectExecutorTx, command.PlanningRetryGate) {
 	retryGate := command.NewPlanningRetryGate(
 		vaultClient,
 		taskDir,
@@ -143,6 +150,8 @@ func newCommandExecutors(
 		prCommenter,
 		m,
 		humans,
+		lockClient,
+		lockEnabled,
 	)
 	createTaskExecutor := command.NewCreateTaskExecutor(
 		vaultClient,
@@ -170,5 +179,5 @@ func newCommandExecutors(
 		command.NewTransientAwareExecutorTx(createTaskExecutor, park, currentDateTime),
 		command.NewCompleteTaskExecutor(vaultClient, vaultName, currentDateTime, m),
 	}
-	return executors, createTaskExecutor
+	return executors, createTaskExecutor, retryGate
 }
