@@ -1,8 +1,13 @@
 ---
-status: approved
+status: completed
 spec: [024-task-file-lock]
+summary: Added pkg/lock vault-api lock check client with sentinels, live-lock predicate, tests, generated FakeLockClient, and CHANGELOG entry.
+execution_id: 4e5a0b13-d062-5e53-ae80-34ad74e5c9aa-exec-056-spec-024-lock-check-client
+dark-factory-version: dev
 created: "2026-12-24T00:20:00Z"
 queued: "2026-12-24T08:43:11Z"
+started: "2026-12-24T08:55:05Z"
+completed: "2026-12-24T09:01:09Z"
 ---
 
 # Add the vault-api lock check client
