@@ -129,6 +129,57 @@ var _ = Describe("SyncLoop", func() {
 		).Should(Receive(MatchError(ContainSubstring("publish failed"))))
 	})
 
+	It("commits the cycle only after every event was published", func() {
+		task := lib.Task{
+			TaskIdentifier: lib.TaskIdentifier("test-uuid"),
+			Frontmatter:    lib.TaskFrontmatter{"status": "next"},
+			Content:        lib.TaskContent("# Test"),
+		}
+		order := make([]string, 0, 2)
+		fakePublisher.PublishChangedCalls(func(
+			_ context.Context, _ lib.Task,
+		) error {
+			order = append(order, "publish")
+			return nil
+		})
+		committed := make(chan struct{})
+		resultsCh <- scanner.ScanResult{
+			Changed: []lib.Task{task},
+			Commit: func(context.Context) {
+				order = append(order, "commit")
+				close(committed)
+			},
+		}
+		Eventually(committed, time.Second).Should(BeClosed())
+		Expect(order).To(Equal([]string{"publish", "commit"}))
+	})
+
+	It("aborts the cycle and does not commit when a publish fails", func() {
+		task := lib.Task{
+			TaskIdentifier: lib.TaskIdentifier("test-uuid"),
+			Frontmatter:    lib.TaskFrontmatter{"status": "next"},
+			Content:        lib.TaskContent("# Test"),
+		}
+		fakePublisher.PublishChangedReturns(errors.New("publish failed"))
+		aborted := make(chan struct{})
+		commitCalled := make(chan struct{})
+		resultsCh <- scanner.ScanResult{
+			Changed: []lib.Task{task},
+			Commit: func(context.Context) {
+				close(commitCalled)
+			},
+			Abort: func() {
+				close(aborted)
+			},
+		}
+		Eventually(aborted, time.Second).Should(BeClosed())
+		Consistently(commitCalled, 100*time.Millisecond).ShouldNot(BeClosed())
+		Eventually(
+			runErr,
+			time.Second,
+		).Should(Receive(MatchError(ContainSubstring("publish failed"))))
+	})
+
 	It("returns nil when context is cancelled", func() {
 		cancel()
 		Eventually(runErr, time.Second).Should(Receive(BeNil()))

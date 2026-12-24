@@ -37,9 +37,15 @@ func recordablePrevious(id string, isString bool) string {
 	return ""
 }
 
-// isIdentifierUnique returns true if no other file in v.hashes uses the same task identifier.
+// isIdentifierUnique returns true if no other file in v.hashes or the current
+// cycle's pending bookkeeping uses the same task identifier.
 func (v *vaultScanner) isIdentifierUnique(id string, relPath string) bool {
 	for path, entry := range v.hashes {
+		if path != relPath && string(entry.taskIdentifier) == id {
+			return false
+		}
+	}
+	for path, entry := range v.pending {
 		if path != relPath && string(entry.taskIdentifier) == id {
 			return false
 		}

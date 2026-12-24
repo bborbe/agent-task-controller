@@ -93,8 +93,19 @@ func isCappedIdle(fm lib.TaskFrontmatter) bool {
 // stop the others.
 func (v *vaultScanner) escalateCappedIdleTasks(ctx context.Context) (int, bool) {
 	var paths []string
+	seen := make(map[string]struct{})
 	for relPath, entry := range v.hashes {
 		if !entry.capped {
+			continue
+		}
+		paths = append(paths, relPath)
+		seen[relPath] = struct{}{}
+	}
+	for relPath, entry := range v.pending {
+		if !entry.capped {
+			continue
+		}
+		if _, ok := seen[relPath]; ok {
 			continue
 		}
 		paths = append(paths, relPath)
@@ -141,12 +152,12 @@ func (v *vaultScanner) escalateCappedPaths(ctx context.Context, paths []string) 
 		// the change, with the cleared assignee recorded so the sweep does not
 		// re-escalate it before that cycle runs. Only touches an entry that exists:
 		// in trigger-only mode the caller's candidates never came from `hashes`.
-		if entry, ok := v.hashes[relPath]; ok {
-			v.hashes[relPath] = fileEntry{
+		if entry, ok := v.hashOf(relPath); ok {
+			v.setHash(relPath, fileEntry{
 				hash:           [32]byte{},
 				taskIdentifier: entry.taskIdentifier,
 				assignee:       "",
-			}
+			})
 		}
 	}
 	return escalated, writeError

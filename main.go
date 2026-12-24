@@ -197,12 +197,25 @@ func (a *application) Run(ctx context.Context, sentryClient libsentry.Client) er
 		a.GitHubToken,
 	)
 
+	var boltOptions []boltkv.ChangeOptions
+	if a.NoSync {
+		boltOptions = append(boltOptions, func(opts *bolt.Options) {
+			opts.NoSync = true
+		})
+	}
+	db, err := boltkv.OpenDir(ctx, a.DataDir, boltOptions...)
+	if err != nil {
+		return errors.Wrapf(ctx, err, "open boltkv dir %s", a.DataDir)
+	}
+	defer db.Close()
+
 	trigger := make(chan struct{}, 1)
 	vaultScanner := a.createVaultScanner(
 		vaultClient,
 		trigger,
 		autoInject,
 		scanner.NewVaultScanner,
+		scanner.WithHashStore(scanner.NewKVHashStore(db, scanner.HashFormat)),
 	)
 	taskPublisher := publisher.NewTaskPublisher(
 		eventObjectSender,
@@ -226,18 +239,6 @@ func (a *application) Run(ctx context.Context, sentryClient libsentry.Client) er
 		currentDateTime,
 		metrics.New(),
 	)
-
-	var boltOptions []boltkv.ChangeOptions
-	if a.NoSync {
-		boltOptions = append(boltOptions, func(opts *bolt.Options) {
-			opts.NoSync = true
-		})
-	}
-	db, err := boltkv.OpenDir(ctx, a.DataDir, boltOptions...)
-	if err != nil {
-		return errors.Wrapf(ctx, err, "open boltkv dir %s", a.DataDir)
-	}
-	defer db.Close()
 
 	saramaClientProvider, err := libkafka.NewSaramaClientProviderByType(
 		ctx,
@@ -352,6 +353,7 @@ type vaultScannerConstructor func(
 	autoInject bool,
 	vaultName string,
 	metricsInterval time.Duration,
+	opts ...scanner.VaultScannerOption,
 ) scanner.VaultScanner
 
 // createVaultScanner builds the process's single VaultScanner. The constructor is
@@ -361,6 +363,7 @@ func (a *application) createVaultScanner(
 	trigger chan struct{},
 	autoInject bool,
 	constructor vaultScannerConstructor,
+	opts ...scanner.VaultScannerOption,
 ) scanner.VaultScanner {
 	return constructor(
 		client,
@@ -371,6 +374,7 @@ func (a *application) createVaultScanner(
 		autoInject,
 		a.VaultName,
 		metricsInterval,
+		opts...,
 	)
 }
 
