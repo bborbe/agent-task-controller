@@ -606,6 +606,67 @@ var _ = Describe("PlanningRetryGate", func() {
 			)
 		})
 
+		Context("third retry line vs earlier escalation marker", func() {
+			It(
+				"escalates after retry 1, 2, 3 with a COMMENT and exhausted metric",
+				func() {
+					req := buildPRReviewTask(
+						"pr-123",
+						"planning",
+						"## Result\nStatus: failed\nMessage: boom\n",
+					)
+					seed("pr-123", onDiskFile(
+						"pr-123",
+						3,
+						"## Objective\n\nreview the PR\n\n## Progress\n\n- retry 1/3: boom at 2026-07-01T10:00:00Z\n- retry 2/3: boom at 2026-07-01T11:00:00Z\n- retry 3/3: boom at 2026-07-01T12:00:00Z\n",
+						true,
+					))
+
+					beforeExhausted := testutil.ToFloat64(
+						metrics.PlanningRetryTotal.WithLabelValues("exhausted"),
+					)
+					handled, err := gate.Handle(ctx, req)
+					Expect(err).To(BeNil())
+					Expect(handled).To(BeTrue())
+					Expect(fakeCommenter.PostCommentCallCount()).To(Equal(1))
+					Expect(
+						testutil.ToFloat64(
+							metrics.PlanningRetryTotal.WithLabelValues("exhausted"),
+						) - beforeExhausted,
+					).To(Equal(1.0))
+					body := string(stored("pr-123"))
+					Expect(body).To(ContainSubstring("\nretry 3/3: Message: boom at "))
+				},
+			)
+
+			It("recognises a real earlier escalation and posts no second COMMENT", func() {
+				req := buildPRReviewTask(
+					"pr-123",
+					"planning",
+					"## Result\nStatus: failed\nMessage: boom\n",
+				)
+				seed("pr-123", onDiskFile(
+					"pr-123",
+					3,
+					"## Objective\n\nreview the PR\n\n## Progress\n\n- retry 1/3: boom at 2026-07-01T10:00:00Z\n- retry 2/3: boom at 2026-07-01T11:00:00Z\n- retry 3/3: boom at 2026-07-01T12:00:00Z\nretry 3/3: earlier escalation at 2026-07-01T13:00:00Z\n",
+					true,
+				))
+
+				beforeExhausted := testutil.ToFloat64(
+					metrics.PlanningRetryTotal.WithLabelValues("exhausted"),
+				)
+				handled, err := gate.Handle(ctx, req)
+				Expect(err).To(BeNil())
+				Expect(handled).To(BeTrue())
+				Expect(fakeCommenter.PostCommentCallCount()).To(Equal(0))
+				Expect(
+					testutil.ToFloat64(
+						metrics.PlanningRetryTotal.WithLabelValues("exhausted"),
+					) - beforeExhausted,
+				).To(Equal(0.0))
+			})
+		})
+
 		Context("defensive counter > 3 -> treated as at-cap, same escalation", func() {
 			It(
 				"returns handled=true, escalation fires, COMMENT posted, counter not normalized",

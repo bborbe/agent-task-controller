@@ -652,10 +652,15 @@ func isPlanningPhase(current *vaultapi.Task) bool {
 	return phase != nil && phase.String() == domain.TaskPhasePlanning.String()
 }
 
+// terminalEscalationPrefix is the prefix of the escalation's terminal line in
+// ## Progress. Retry writes keep their "- " bullet ("- retry 3/3: ..."),
+// including the third retry; the escalation writes the bare line ("retry 3/3:
+// ..."), so an earlier escalation is distinguishable from the third retry.
+const terminalEscalationPrefix = "retry 3/3:"
+
 func hasTerminalRetryMarker(body string) bool {
 	for _, line := range strings.Split(body, "\n") {
-		trimmed := strings.TrimPrefix(strings.TrimSpace(line), "- ")
-		if strings.HasPrefix(trimmed, "retry 3/3:") {
+		if strings.HasPrefix(strings.TrimSpace(line), terminalEscalationPrefix) {
 			return true
 		}
 	}
@@ -663,9 +668,10 @@ func hasTerminalRetryMarker(body string) bool {
 }
 
 // buildEscalationChange computes the field set and body for the escalation
-// write. firstEscalation is false when the terminal retry bullet is already in
-// the body, which keeps the caller from posting the comment or bumping the
-// "exhausted" metric for a write that repeats an earlier one.
+// write. firstEscalation is false when the escalation's bare terminal line is
+// already in the body, which keeps the caller from posting the comment or
+// bumping the "exhausted" metric for a write that repeats an earlier one. The
+// third retry's "- retry 3/3: ..." bullet does not count as that marker.
 func (g *planningRetryGate) buildEscalationChange(
 	current *vaultapi.Task,
 	reason, ts string,
@@ -683,7 +689,7 @@ func (g *planningRetryGate) buildEscalationChange(
 
 	body = current.Body
 	if firstEscalation {
-		body = appendProgressLine(body, "- retry 3/3: "+reason+" at "+ts)
+		body = appendProgressLine(body, "retry 3/3: "+reason+" at "+ts)
 	}
 
 	// The phase is set on the map BEFORE the assignee decision: the chokepoint

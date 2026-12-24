@@ -996,7 +996,7 @@ var _ = Describe("LockCheck pre-effect", func() {
 		Expect(lockState.requestCount()).To(Equal(1))
 	})
 
-	It("drops a pending retry whose body already carries retry 3/3", func() {
+	It("drops a pending retry whose body already carries an earlier escalation marker", func() {
 		seedTask(nil, "## Objective\n\nreview the PR\n")
 		lockState.set(
 			lockResponse{status: http.StatusServiceUnavailable, body: `{"error":"unavailable"}`},
@@ -1008,7 +1008,7 @@ var _ = Describe("LockCheck pre-effect", func() {
 
 		seedTask(
 			nil,
-			"## Objective\n\nreview the PR\n\n## Progress\n\n- retry 3/3: old at 2026-07-01T10:00:00Z\n",
+			"## Objective\n\nreview the PR\n\n## Progress\n\n- retry 1/3: boom at 2026-07-01T10:00:00Z\n- retry 2/3: boom at 2026-07-01T11:00:00Z\n- retry 3/3: boom at 2026-07-01T12:00:00Z\nretry 3/3: earlier escalation at 2026-07-01T13:00:00Z\n",
 		)
 		setClock(time.Minute)
 		gate.RetryPending(ctx)
@@ -1021,6 +1021,39 @@ var _ = Describe("LockCheck pre-effect", func() {
 		setClock(2 * time.Minute)
 		gate.RetryPending(ctx)
 		Expect(lockState.requestCount()).To(Equal(1))
+	})
+
+	It("keeps a pending retry whose body carries only the third retry bullet", func() {
+		seedTask(nil, "## Objective\n\nreview the PR\n")
+		lockState.set(
+			lockResponse{status: http.StatusServiceUnavailable, body: `{"error":"unavailable"}`},
+		)
+		_, err := gate.Handle(ctx, buildFailed())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(lockState.requestCount()).To(Equal(1))
+		beforeRetry := retrySnapshot()
+		beforeCheck := checkSnapshot()
+		beforeExhausted := testutil.ToFloat64(
+			metrics.PlanningRetryTotal.WithLabelValues("exhausted"),
+		)
+
+		seedTask(
+			nil,
+			"## Objective\n\nreview the PR\n\n## Progress\n\n- retry 1/3: boom at 2026-07-01T10:00:00Z\n- retry 2/3: boom at 2026-07-01T11:00:00Z\n- retry 3/3: boom at 2026-07-01T12:00:00Z\n",
+		)
+		setClock(time.Minute)
+		lockState.set(lockResponse{status: http.StatusOK, body: lockBody("", "", "")})
+		gate.RetryPending(ctx)
+		Expect(lockState.requestCount()).To(Equal(2))
+		Expect(checkDelta(beforeCheck, "free")).To(Equal(1.0))
+		Expect(fakeVault.PatchTaskWithBodyCallCount()).To(Equal(1))
+		Expect(fakeCommenter.PostCommentCallCount()).To(Equal(1))
+		Expect(retryDelta(beforeRetry, "succeeded")).To(Equal(1.0))
+		Expect(
+			testutil.ToFloat64(
+				metrics.PlanningRetryTotal.WithLabelValues("exhausted"),
+			) - beforeExhausted,
+		).To(Equal(1.0))
 	})
 
 	It("keeps a pending retry when the fresh read fails", func() {
