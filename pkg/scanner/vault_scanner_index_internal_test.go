@@ -194,6 +194,9 @@ var _ = Describe("vaultScanner identifier index", func() {
 	cycle := func() {
 		s.RunCycle(ctx, results)
 		Expect(results).To(Receive(&r))
+		if r.Commit != nil {
+			r.Commit(ctx)
+		}
 	}
 
 	taskFile := func(id string) string {
