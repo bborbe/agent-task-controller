@@ -85,7 +85,15 @@ func NewClientWithTimeout(
 		baseURL:          strings.TrimRight(baseURL, "/"),
 		gatewaySecret:    gatewaySecret,
 		gatewayInitiator: gatewayInitiator,
-		httpClient:       &http.Client{Timeout: timeout},
+		httpClient: &http.Client{
+			Timeout: timeout,
+			// Refuse redirects so the gateway secret in X-Gateway-Secret is never
+			// forwarded to a redirect target; a 3xx then falls through to the
+			// unexpected-status mapping (ErrLockUnavailable).
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}
 }
 

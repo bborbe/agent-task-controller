@@ -399,6 +399,10 @@ func (g *planningRetryGate) checkLock(
 	ctx context.Context,
 	current *vaultapi.Task,
 ) (lockCheckOutcome, string, error) {
+	if g.lockClient == nil {
+		g.metrics.LockCheckTotal(string(lockCheckOutcomeError)).Inc()
+		return lockCheckOutcomeError, "", errors.Errorf(ctx, "lock check client is nil")
+	}
 	state, err := g.lockClient.Check(ctx, current.ID)
 	if err != nil {
 		g.metrics.LockCheckTotal(string(lockCheckOutcomeError)).Inc()
@@ -535,6 +539,7 @@ func (g *planningRetryGate) retryPendingEntry(
 			entry.taskID,
 			err,
 		)
+		g.advancePendingLockRetry(entry, now)
 		return
 	}
 	if !isPlanningPhase(current) || hasTerminalRetryMarker(current.Body) {
@@ -583,6 +588,7 @@ func (g *planningRetryGate) retryEscalation(
 			entry.taskID,
 			err,
 		)
+		g.advancePendingLockRetry(entry, now)
 		return
 	}
 	g.metrics.LockCheckRetryTotal("succeeded").Inc()
@@ -594,6 +600,15 @@ func (g *planningRetryGate) reschedulePendingLockRetry(
 	now time.Time,
 ) {
 	g.metrics.LockCheckRetryTotal("retried").Inc()
+	g.advancePendingLockRetry(entry, now)
+}
+
+// advancePendingLockRetry moves a due pending entry to its next attempt on the
+// growing-distance schedule, or exhausts it at the 60-minute window. The
+// suppressed-check pass calls it via reschedulePendingLockRetry; the read and
+// write error paths call it directly so a persistent storage error cannot keep
+// the entry due for every tick forever.
+func (g *planningRetryGate) advancePendingLockRetry(entry pendingLockRetry, now time.Time) {
 	attempt := entry.attempt + 1
 	delayIndex := attempt
 	if delayIndex >= len(lockRetryDelays) {

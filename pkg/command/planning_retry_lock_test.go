@@ -1077,12 +1077,91 @@ var _ = Describe("LockCheck pre-effect", func() {
 
 		readErr = nil
 		lockState.set(lockResponse{status: http.StatusOK, body: lockBody("", "", "")})
+		setClock(3 * time.Minute)
 		gate.RetryPending(ctx)
 		Expect(lockState.requestCount()).To(Equal(2))
 		Expect(checkDelta(beforeCheck, "free")).To(Equal(1.0))
 		Expect(fakeVault.PatchTaskWithBodyCallCount()).To(Equal(1))
 		Expect(fakeCommenter.PostCommentCallCount()).To(Equal(1))
 		Expect(retryDelta(beforeRetry, "succeeded")).To(Equal(1.0))
+	})
+
+	It("exhausts after 8 retry passes when the fresh read keeps failing", func() {
+		seedTask(nil, "## Objective\n\nreview the PR\n")
+		lockState.set(
+			lockResponse{status: http.StatusServiceUnavailable, body: `{"error":"unavailable"}`},
+		)
+		_, err := gate.Handle(ctx, buildFailed())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(lockState.requestCount()).To(Equal(1))
+		beforeRetry := retrySnapshot()
+		readErr = errors.New("read boom")
+		defer func() { readErr = nil }()
+
+		offsets := []int{1, 3, 7, 15, 25, 35, 45, 55}
+		for _, minutes := range offsets {
+			setClock(time.Duration(minutes) * time.Minute)
+			var output string
+			if minutes == 55 {
+				output = captureGlogWarnings(func() { gate.RetryPending(ctx) })
+				Expect(output).To(
+					ContainSubstring("event=lock_check_retry_exhausted task=pr-123"),
+				)
+			} else {
+				gate.RetryPending(ctx)
+			}
+		}
+		Expect(lockState.requestCount()).To(Equal(1))
+		Expect(fakeVault.PatchTaskWithBodyCallCount()).To(Equal(0))
+		Expect(fakeCommenter.PostCommentCallCount()).To(Equal(0))
+		Expect(retryDelta(beforeRetry, "retried")).To(Equal(0.0))
+		Expect(retryDelta(beforeRetry, "succeeded")).To(Equal(0.0))
+		Expect(retryDelta(beforeRetry, "exhausted")).To(Equal(1.0))
+
+		setClock(65 * time.Minute)
+		gate.RetryPending(ctx)
+		Expect(lockState.requestCount()).To(Equal(1))
+		Expect(retryDelta(beforeRetry, "exhausted")).To(Equal(1.0))
+	})
+
+	It("exhausts after 8 retry passes when the escalation write keeps failing", func() {
+		seedTask(nil, "## Objective\n\nreview the PR\n")
+		lockState.set(
+			lockResponse{status: http.StatusServiceUnavailable, body: `{"error":"unavailable"}`},
+		)
+		_, err := gate.Handle(ctx, buildFailed())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(lockState.requestCount()).To(Equal(1))
+		beforeRetry := retrySnapshot()
+		lockState.set(lockResponse{status: http.StatusOK, body: lockBody("", "", "")})
+		patchErr = errors.New("patch boom")
+		defer func() { patchErr = nil }()
+
+		offsets := []int{1, 3, 7, 15, 25, 35, 45, 55}
+		for i, minutes := range offsets {
+			setClock(time.Duration(minutes) * time.Minute)
+			var output string
+			if minutes == 55 {
+				output = captureGlogWarnings(func() { gate.RetryPending(ctx) })
+				Expect(output).To(
+					ContainSubstring("event=lock_check_retry_exhausted task=pr-123"),
+				)
+			} else {
+				gate.RetryPending(ctx)
+			}
+			Expect(lockState.requestCount()).To(Equal(2 + i))
+		}
+		Expect(lockState.requestCount()).To(Equal(9))
+		Expect(fakeVault.PatchTaskWithBodyCallCount()).To(Equal(8))
+		Expect(fakeCommenter.PostCommentCallCount()).To(Equal(0))
+		Expect(retryDelta(beforeRetry, "retried")).To(Equal(0.0))
+		Expect(retryDelta(beforeRetry, "succeeded")).To(Equal(0.0))
+		Expect(retryDelta(beforeRetry, "exhausted")).To(Equal(1.0))
+
+		setClock(65 * time.Minute)
+		gate.RetryPending(ctx)
+		Expect(lockState.requestCount()).To(Equal(9))
+		Expect(retryDelta(beforeRetry, "exhausted")).To(Equal(1.0))
 	})
 
 	It("keeps a pending retry when the escalation write fails", func() {
@@ -1116,6 +1195,7 @@ var _ = Describe("LockCheck pre-effect", func() {
 		).To(Equal(0.0))
 
 		patchErr = nil
+		setClock(3 * time.Minute)
 		gate.RetryPending(ctx)
 		Expect(lockState.requestCount()).To(Equal(3))
 		Expect(checkDelta(beforeCheck, "free")).To(Equal(2.0))

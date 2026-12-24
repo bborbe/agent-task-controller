@@ -30,7 +30,7 @@ func captureGlogWarnings(fn func()) string {
 	return captureGlogOutput(fn)
 }
 
-func captureGlogOutput(fn func()) string {
+func captureGlogOutput(fn func()) (out string) {
 	oldLogToStderr := flag.Lookup("logtostderr").Value.String()
 	Expect(flag.Set("logtostderr", "true")).To(Succeed())
 	oldStderr := os.Stderr
@@ -48,18 +48,27 @@ func captureGlogOutput(fn func()) string {
 		done <- drainResult{out: b, err: rerr}
 	}()
 
+	// The cleanup is deferred so a panic inside fn (e.g. a failed Gomega
+	// assertion placed inside the closure) still restores os.Stderr and the
+	// logtostderr flag and closes the pipe before the panic continues.
+	defer func() {
+		// Flush glog's buffers into the pipe FIRST, then restore os.Stderr before
+		// closing the writer so glog's flushDaemon goroutine can never write into a
+		// closed pipe mid-read, then close the writer so the drain goroutine sees EOF.
+		glog.Flush()
+		os.Stderr = oldStderr
+		_ = flag.Set("logtostderr", oldLogToStderr)
+		_ = w.Close()
+
+		res := <-done
+		_ = r.Close()
+		if recovered := recover(); recovered != nil {
+			panic(recovered)
+		}
+		Expect(res.err).NotTo(HaveOccurred())
+		out = string(res.out)
+	}()
+
 	fn()
-
-	// Flush glog's buffers into the pipe FIRST, then restore os.Stderr before
-	// closing the writer so glog's flushDaemon goroutine can never write into a
-	// closed pipe mid-read, then close the writer so the drain goroutine sees EOF.
-	glog.Flush()
-	os.Stderr = oldStderr
-	Expect(flag.Set("logtostderr", oldLogToStderr)).To(Succeed())
-	_ = w.Close()
-
-	res := <-done
-	Expect(res.err).NotTo(HaveOccurred())
-	_ = r.Close()
-	return string(res.out)
+	return ""
 }

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat: add the vault-api lock check client in `pkg/lock`, with the live-lock predicate (`SkewMargin = 120s`), tests, and the generated `FakeLockClient`
 - feat: keep the five task-file lock fields (`lock_cluster`, `lock_job`, `lock_id`, `lock_valid_until`, `lock_keys`) remote-authoritative in every controller write — the result merge pins them to their on-disk values verbatim (never unioning `lock_keys`), `update-frontmatter` drops lock-key updates, `increment-frontmatter` refuses a lock field before any read, and `create-task` strips lock keys; complete-task, the scanner counter reset and the planning-retry writes leave them untouched
 - fix: write the planning-retry escalation's terminal `retry 3/3:` line without the retry bullet and recognise only that bare line as an earlier escalation, so the third retry (`- retry 3/3: ...`) no longer suppresses the escalation's COMMENT and `exhausted` metric (lock off and on)
+- fix: a lock-check retry pass whose fresh read or escalation write fails now follows the same growing-distance schedule and 60-minute window, counting `exhausted` and logging `event=lock_check_retry_exhausted` at the end instead of staying due on every tick
 
 ## v0.38.8
 

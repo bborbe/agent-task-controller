@@ -237,6 +237,28 @@ var _ = Describe("Client", func() {
 			Expect(errors.Is(err, lock.ErrLockUnavailable)).To(BeTrue(), "got error: %v", err)
 		})
 
+		It("does not follow a redirect to another host", func() {
+			target := &recordingServer{}
+			targetServer := respond(http.StatusOK, `{"lock_id":"x"}`, target)
+			defer targetServer.Close()
+			redirector := httptest.NewServer(
+				http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					http.Redirect(
+						w,
+						req,
+						targetServer.URL+"/api/v1/tasks/task-123/lock",
+						http.StatusFound,
+					)
+				}),
+			)
+			defer redirector.Close()
+
+			client := lock.NewClient(redirector.URL, "secret", "agent-task-controller")
+			_, err := client.Check(ctx, "task-123")
+			Expect(errors.Is(err, lock.ErrLockUnavailable)).To(BeTrue())
+			Expect(target.captured().method).To(Equal(""))
+		})
+
 		It("returns ErrLockUnavailable on a malformed 200 body", func() {
 			rec := &recordingServer{}
 			server := respond(http.StatusOK, `{"task_id":`, rec)
