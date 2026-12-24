@@ -1056,6 +1056,23 @@ var _ = Describe("LockCheck pre-effect", func() {
 		).To(Equal(1.0))
 	})
 
+	It("treats a nil lock client as a check error and exhausts the pending retry", func() {
+		nilGate := newGate(nil, true)
+		seedTask(nil, "## Objective\n\nreview the PR\n")
+		beforeRetry := retrySnapshot()
+		handled, err := nilGate.Handle(ctx, buildFailed())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(handled).To(BeTrue())
+		Expect(fakeCommenter.PostCommentCallCount()).To(Equal(0))
+
+		for _, minutes := range []int{1, 3, 7, 15, 25, 35, 45, 55} {
+			setClock(time.Duration(minutes) * time.Minute)
+			nilGate.RetryPending(ctx)
+		}
+		Expect(retryDelta(beforeRetry, "exhausted")).To(Equal(1.0))
+		Expect(fakeCommenter.PostCommentCallCount()).To(Equal(0))
+	})
+
 	It("keeps a pending retry when the fresh read fails", func() {
 		seedTask(nil, "## Objective\n\nreview the PR\n")
 		lockState.set(

@@ -492,7 +492,7 @@ func (g *planningRetryGate) addPendingLockRetry(taskID string, req lib.Task, rea
 // the mutex and released before any network call; each entry is updated or
 // dropped under a fresh lock.
 func (g *planningRetryGate) RetryPending(ctx context.Context) {
-	if !g.lockEnabled || g.lockClient == nil {
+	if !g.lockEnabled {
 		return
 	}
 	now := g.currentDateTime.Now().UTC().Time()
