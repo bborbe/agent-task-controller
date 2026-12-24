@@ -33,3 +33,10 @@ func ChangedFieldsForWriteForTest(
 ) (map[string]any, []string) {
 	return changedFieldsForWrite(current, next)
 }
+
+// LockFieldsForTest exposes the declared lock-field list so a spec can assert its
+// length and drive a table over every key. A sixth key added to lockFields without
+// updating the tests fails the length assertion loudly.
+func LockFieldsForTest() []string {
+	return lockFields
+}

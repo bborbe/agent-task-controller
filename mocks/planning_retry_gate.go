@@ -4,6 +4,7 @@ package mocks
 import (
 	"context"
 	"sync"
+	"time"
 
 	lib "github.com/bborbe/agent"
 	"github.com/bborbe/agent-task-controller/pkg/command"
@@ -23,6 +24,23 @@ type PlanningRetryGate struct {
 	handleReturnsOnCall map[int]struct {
 		result1 bool
 		result2 error
+	}
+	RetryPendingStub        func(context.Context)
+	retryPendingMutex       sync.RWMutex
+	retryPendingArgsForCall []struct {
+		arg1 context.Context
+	}
+	RunRetryLoopStub        func(context.Context, time.Duration) error
+	runRetryLoopMutex       sync.RWMutex
+	runRetryLoopArgsForCall []struct {
+		arg1 context.Context
+		arg2 time.Duration
+	}
+	runRetryLoopReturns struct {
+		result1 error
+	}
+	runRetryLoopReturnsOnCall map[int]struct {
+		result1 error
 	}
 	invocations      map[string][][]interface{}
 	invocationsMutex sync.RWMutex
@@ -91,6 +109,100 @@ func (fake *PlanningRetryGate) HandleReturnsOnCall(i int, result1 bool, result2 
 		result1 bool
 		result2 error
 	}{result1, result2}
+}
+
+func (fake *PlanningRetryGate) RetryPending(arg1 context.Context) {
+	fake.retryPendingMutex.Lock()
+	fake.retryPendingArgsForCall = append(fake.retryPendingArgsForCall, struct {
+		arg1 context.Context
+	}{arg1})
+	stub := fake.RetryPendingStub
+	fake.recordInvocation("RetryPending", []interface{}{arg1})
+	fake.retryPendingMutex.Unlock()
+	if stub != nil {
+		fake.RetryPendingStub(arg1)
+	}
+}
+
+func (fake *PlanningRetryGate) RetryPendingCallCount() int {
+	fake.retryPendingMutex.RLock()
+	defer fake.retryPendingMutex.RUnlock()
+	return len(fake.retryPendingArgsForCall)
+}
+
+func (fake *PlanningRetryGate) RetryPendingCalls(stub func(context.Context)) {
+	fake.retryPendingMutex.Lock()
+	defer fake.retryPendingMutex.Unlock()
+	fake.RetryPendingStub = stub
+}
+
+func (fake *PlanningRetryGate) RetryPendingArgsForCall(i int) context.Context {
+	fake.retryPendingMutex.RLock()
+	defer fake.retryPendingMutex.RUnlock()
+	argsForCall := fake.retryPendingArgsForCall[i]
+	return argsForCall.arg1
+}
+
+func (fake *PlanningRetryGate) RunRetryLoop(arg1 context.Context, arg2 time.Duration) error {
+	fake.runRetryLoopMutex.Lock()
+	ret, specificReturn := fake.runRetryLoopReturnsOnCall[len(fake.runRetryLoopArgsForCall)]
+	fake.runRetryLoopArgsForCall = append(fake.runRetryLoopArgsForCall, struct {
+		arg1 context.Context
+		arg2 time.Duration
+	}{arg1, arg2})
+	stub := fake.RunRetryLoopStub
+	fakeReturns := fake.runRetryLoopReturns
+	fake.recordInvocation("RunRetryLoop", []interface{}{arg1, arg2})
+	fake.runRetryLoopMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2)
+	}
+	if specificReturn {
+		return ret.result1
+	}
+	return fakeReturns.result1
+}
+
+func (fake *PlanningRetryGate) RunRetryLoopCallCount() int {
+	fake.runRetryLoopMutex.RLock()
+	defer fake.runRetryLoopMutex.RUnlock()
+	return len(fake.runRetryLoopArgsForCall)
+}
+
+func (fake *PlanningRetryGate) RunRetryLoopCalls(stub func(context.Context, time.Duration) error) {
+	fake.runRetryLoopMutex.Lock()
+	defer fake.runRetryLoopMutex.Unlock()
+	fake.RunRetryLoopStub = stub
+}
+
+func (fake *PlanningRetryGate) RunRetryLoopArgsForCall(i int) (context.Context, time.Duration) {
+	fake.runRetryLoopMutex.RLock()
+	defer fake.runRetryLoopMutex.RUnlock()
+	argsForCall := fake.runRetryLoopArgsForCall[i]
+	return argsForCall.arg1, argsForCall.arg2
+}
+
+func (fake *PlanningRetryGate) RunRetryLoopReturns(result1 error) {
+	fake.runRetryLoopMutex.Lock()
+	defer fake.runRetryLoopMutex.Unlock()
+	fake.RunRetryLoopStub = nil
+	fake.runRetryLoopReturns = struct {
+		result1 error
+	}{result1}
+}
+
+func (fake *PlanningRetryGate) RunRetryLoopReturnsOnCall(i int, result1 error) {
+	fake.runRetryLoopMutex.Lock()
+	defer fake.runRetryLoopMutex.Unlock()
+	fake.RunRetryLoopStub = nil
+	if fake.runRetryLoopReturnsOnCall == nil {
+		fake.runRetryLoopReturnsOnCall = make(map[int]struct {
+			result1 error
+		})
+	}
+	fake.runRetryLoopReturnsOnCall[i] = struct {
+		result1 error
+	}{result1}
 }
 
 func (fake *PlanningRetryGate) Invocations() map[string][][]interface{} {

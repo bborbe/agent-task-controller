@@ -359,6 +359,13 @@ func postCreate(
 ) (bool, error) {
 	fm := make(lib.TaskFrontmatter)
 	maps.Copy(fm, cmd.Frontmatter)
+	// Lock fields are remote-authoritative: strip any the create payload carries.
+	for key := range fm {
+		if result.IsLockField(key) {
+			delete(fm, key)
+			glog.Infof("event=lock_field_dropped task=%s field=%s", cmd.TaskIdentifier, key)
+		}
+	}
 	fm["task_identifier"] = string(cmd.TaskIdentifier)
 	fm["target_vault"] = vaultName
 	created, err := client.CreateTask(

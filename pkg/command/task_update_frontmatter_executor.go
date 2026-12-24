@@ -264,7 +264,18 @@ func applyUpdate(
 	currentDateTime libtime.CurrentDateTimeGetter,
 	humans result.HumanAssignees,
 ) (bool, error) {
-	fields, escalation := buildUpdatePatch(cmd.Updates, task.Frontmatter, vaultName, humans)
+	// Lock fields are remote-authoritative: drop any the command names before the
+	// patch is built, logging each drop. The remaining updates proceed, and an
+	// update that leaves nothing sends no PATCH.
+	filteredUpdates := make(lib.TaskFrontmatter, len(cmd.Updates))
+	for key, value := range cmd.Updates {
+		if result.IsLockField(key) {
+			glog.Infof("event=lock_field_dropped task=%s field=%s", cmd.TaskIdentifier, key)
+			continue
+		}
+		filteredUpdates[key] = value
+	}
+	fields, escalation := buildUpdatePatch(filteredUpdates, task.Frontmatter, vaultName, humans)
 	if cmd.Body == nil && escalation == nil {
 		if len(fields) > 0 {
 			if _, err := client.PatchTask(ctx, task.ID, fields); err != nil {

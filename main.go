@@ -33,6 +33,7 @@ import (
 
 	"github.com/bborbe/agent-task-controller/pkg/command"
 	"github.com/bborbe/agent-task-controller/pkg/factory"
+	"github.com/bborbe/agent-task-controller/pkg/lock"
 	"github.com/bborbe/agent-task-controller/pkg/metrics"
 	"github.com/bborbe/agent-task-controller/pkg/prcomment"
 	"github.com/bborbe/agent-task-controller/pkg/publisher"
@@ -116,6 +117,7 @@ type application struct {
 	HumanAssignees           string            `required:"false" arg:"human-assignees"             env:"HUMAN_ASSIGNEES"             usage:"comma-separated assignee values that name a human owner. A human_review record already carrying one keeps it; every other assignee is cleared as before. Empty (the default) retains nothing — every human_review record is cleared — and logs a startup warning"                  default:""`
 	RedriveEnabled           bool              `required:"false" arg:"redrive-enabled"             env:"REDRIVE_ENABLED"             usage:"enable the re-drive sweep that force re-publishes TaskUpdated for eligible never-spawned tasks"                                                                                                                                                                                    default:"true"`
 	RedriveInterval          time.Duration     `required:"false" arg:"redrive-interval"            env:"REDRIVE_INTERVAL"            usage:"interval between re-drive sweeps; 0 disables the sweep"                                                                                                                                                                                                                            default:"15m"`
+	LockEnabled              bool              `required:"false" arg:"lock-enabled"                env:"LOCK_ENABLED"                usage:"Check the task-file lock before the planning-retry escalation; off disables the check and the retry"                                                                                                                                                                               default:"false"`
 }
 
 //nolint:funlen // +6 lines from spec-043 metrics.New() passed to scanner + sync loop, +3 lines from spec-016 hoisting the single vaultScanner instance and threading it to the sync loop, result writer and command consumer; extraction would split tightly-coupled wiring.
@@ -167,6 +169,10 @@ func (a *application) Run(ctx context.Context, sentryClient libsentry.Client) er
 	}
 	vaultClient := vaultapi.NewClient(a.VaultAPIURL, a.GatewaySecret, "agent-task-controller")
 	glog.V(1).Infof("using vault-api at %s", a.VaultAPIURL)
+	var lockClient lock.Client
+	if a.LockEnabled {
+		lockClient = lock.NewClient(a.VaultAPIURL, a.GatewaySecret, "agent-task-controller")
+	}
 
 	syncProducer, err := libkafka.NewSyncProducer(
 		ctx,
@@ -282,7 +288,7 @@ func (a *application) Run(ctx context.Context, sentryClient libsentry.Client) er
 		0, // default deadline
 		a.ReadbackRef,
 	)
-	commandConsumer, parkRedriver := factory.CreateCommandConsumer(
+	commandConsumer, parkRedriver, retryGate := factory.CreateCommandConsumer(
 		saramaClientProvider,
 		syncProducer,
 		db,
@@ -299,6 +305,8 @@ func (a *application) Run(ctx context.Context, sentryClient libsentry.Client) er
 		metrics.New(),
 		humanAssignees,
 		writeVerifier,
+		lockClient,
+		a.LockEnabled,
 	)
 
 	components := []run.Func{
@@ -314,7 +322,22 @@ func (a *application) Run(ctx context.Context, sentryClient libsentry.Client) er
 	if a.RedriveEnabled && a.RedriveInterval > 0 {
 		components = append(components, redriveSweep.Run)
 	}
+	if a.LockEnabled {
+		interval := a.lockRetryInterval()
+		components = append(components, func(ctx context.Context) error {
+			return retryGate.RunRetryLoop(ctx, interval)
+		})
+	}
 	return service.Run(ctx, components...)
+}
+
+// lockRetryInterval is the periodic cycle the bounded lock-check retry rides:
+// the poll interval when the scanner polls, else the metrics ticker cadence.
+func (a *application) lockRetryInterval() time.Duration {
+	if a.PollInterval > 0 {
+		return a.PollInterval
+	}
+	return metricsInterval
 }
 
 // vaultScannerConstructor is the scanner constructor's signature. It is a

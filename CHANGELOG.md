@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- feat: check the task-file lock through vault-api before the planning-retry escalation write and COMMENT, gated by `LOCK_ENABLED` (default false) — an own-job lock proceeds, another job's lock or a failed check fails closed and retries on the periodic cycle with growing distance for up to 60 minutes; adds `agent_controller_lock_check_total` and `agent_controller_lock_check_retry_total`
+- feat: add the vault-api lock check client in `pkg/lock`, with the live-lock predicate (`SkewMargin = 120s`), tests, and the generated `FakeLockClient`
+- feat: keep the five task-file lock fields (`lock_cluster`, `lock_job`, `lock_id`, `lock_valid_until`, `lock_keys`) remote-authoritative in every controller write — the result merge pins them to their on-disk values verbatim (never unioning `lock_keys`), `update-frontmatter` drops lock-key updates, `increment-frontmatter` refuses a lock field before any read, and `create-task` strips lock keys; complete-task, the scanner counter reset and the planning-retry writes leave them untouched
+- fix: write the planning-retry escalation's terminal `retry 3/3:` line without the retry bullet and recognise only that bare line as an earlier escalation, so the third retry (`- retry 3/3: ...`) no longer suppresses the escalation's COMMENT and `exhausted` metric (lock off and on)
+- fix: a lock-check retry pass whose fresh read or escalation write fails now follows the same growing-distance schedule and 60-minute window, counting `exhausted` and logging `event=lock_check_retry_exhausted` at the end instead of staying due on every tick
+
 ## v0.38.8
 
 - fix: derive the `hack/build-job.yaml` `vendor` init container's Go image from the built ref's `go.mod` `go` directive in `hack/build-cluster.sh` (`golang:<directive>`), so a Go bump no longer leaves the build job behind
