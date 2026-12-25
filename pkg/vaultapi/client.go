@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/bborbe/errors"
-	domain "github.com/bborbe/vault-cli/pkg/domain"
+	domain "github.com/bborbe/vault/pkg/domain"
 	"github.com/golang/glog"
 )
 
