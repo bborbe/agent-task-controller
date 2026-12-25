@@ -11,10 +11,8 @@ import (
 type HashStore struct {
 	LoadStub        func(context.Context) (map[string]scanner.HashEntry, error)
 	loadMutex       sync.RWMutex
-	loadArgsForCall []struct {
-		arg1 context.Context
-	}
-	loadReturns struct {
+	loadArgsForCall []HashStoreLoadArgs
+	loadReturns     struct {
 		result1 map[string]scanner.HashEntry
 		result2 error
 	}
@@ -24,10 +22,8 @@ type HashStore struct {
 	}
 	ResetStub        func(context.Context) error
 	resetMutex       sync.RWMutex
-	resetArgsForCall []struct {
-		arg1 context.Context
-	}
-	resetReturns struct {
+	resetArgsForCall []HashStoreResetArgs
+	resetReturns     struct {
 		result1 error
 	}
 	resetReturnsOnCall map[int]struct {
@@ -35,27 +31,39 @@ type HashStore struct {
 	}
 	SaveStub        func(context.Context, map[string]scanner.HashEntry, []string) error
 	saveMutex       sync.RWMutex
-	saveArgsForCall []struct {
-		arg1 context.Context
-		arg2 map[string]scanner.HashEntry
-		arg3 []string
-	}
-	saveReturns struct {
+	saveArgsForCall []HashStoreSaveArgs
+	saveReturns     struct {
 		result1 error
 	}
 	saveReturnsOnCall map[int]struct {
 		result1 error
 	}
 	invocations      map[string][][]interface{}
+	callOrder        []string
 	invocationsMutex sync.RWMutex
+}
+
+// HashStoreLoadArgs holds the arguments of one call to Load.
+type HashStoreLoadArgs struct {
+	Arg1 context.Context
+}
+
+// HashStoreResetArgs holds the arguments of one call to Reset.
+type HashStoreResetArgs struct {
+	Arg1 context.Context
+}
+
+// HashStoreSaveArgs holds the arguments of one call to Save.
+type HashStoreSaveArgs struct {
+	Arg1 context.Context
+	Arg2 map[string]scanner.HashEntry
+	Arg3 []string
 }
 
 func (fake *HashStore) Load(arg1 context.Context) (map[string]scanner.HashEntry, error) {
 	fake.loadMutex.Lock()
 	ret, specificReturn := fake.loadReturnsOnCall[len(fake.loadArgsForCall)]
-	fake.loadArgsForCall = append(fake.loadArgsForCall, struct {
-		arg1 context.Context
-	}{arg1})
+	fake.loadArgsForCall = append(fake.loadArgsForCall, HashStoreLoadArgs{arg1})
 	stub := fake.LoadStub
 	fakeReturns := fake.loadReturns
 	fake.recordInvocation("Load", []interface{}{arg1})
@@ -85,7 +93,15 @@ func (fake *HashStore) LoadArgsForCall(i int) context.Context {
 	fake.loadMutex.RLock()
 	defer fake.loadMutex.RUnlock()
 	argsForCall := fake.loadArgsForCall[i]
-	return argsForCall.arg1
+	return argsForCall.Arg1
+}
+
+func (fake *HashStore) LoadArgs() []HashStoreLoadArgs {
+	fake.loadMutex.RLock()
+	defer fake.loadMutex.RUnlock()
+	args := make([]HashStoreLoadArgs, len(fake.loadArgsForCall))
+	copy(args, fake.loadArgsForCall)
+	return args
 }
 
 func (fake *HashStore) LoadReturns(result1 map[string]scanner.HashEntry, result2 error) {
@@ -117,9 +133,7 @@ func (fake *HashStore) LoadReturnsOnCall(i int, result1 map[string]scanner.HashE
 func (fake *HashStore) Reset(arg1 context.Context) error {
 	fake.resetMutex.Lock()
 	ret, specificReturn := fake.resetReturnsOnCall[len(fake.resetArgsForCall)]
-	fake.resetArgsForCall = append(fake.resetArgsForCall, struct {
-		arg1 context.Context
-	}{arg1})
+	fake.resetArgsForCall = append(fake.resetArgsForCall, HashStoreResetArgs{arg1})
 	stub := fake.ResetStub
 	fakeReturns := fake.resetReturns
 	fake.recordInvocation("Reset", []interface{}{arg1})
@@ -149,7 +163,15 @@ func (fake *HashStore) ResetArgsForCall(i int) context.Context {
 	fake.resetMutex.RLock()
 	defer fake.resetMutex.RUnlock()
 	argsForCall := fake.resetArgsForCall[i]
-	return argsForCall.arg1
+	return argsForCall.Arg1
+}
+
+func (fake *HashStore) ResetArgs() []HashStoreResetArgs {
+	fake.resetMutex.RLock()
+	defer fake.resetMutex.RUnlock()
+	args := make([]HashStoreResetArgs, len(fake.resetArgsForCall))
+	copy(args, fake.resetArgsForCall)
+	return args
 }
 
 func (fake *HashStore) ResetReturns(result1 error) {
@@ -183,11 +205,7 @@ func (fake *HashStore) Save(arg1 context.Context, arg2 map[string]scanner.HashEn
 	}
 	fake.saveMutex.Lock()
 	ret, specificReturn := fake.saveReturnsOnCall[len(fake.saveArgsForCall)]
-	fake.saveArgsForCall = append(fake.saveArgsForCall, struct {
-		arg1 context.Context
-		arg2 map[string]scanner.HashEntry
-		arg3 []string
-	}{arg1, arg2, arg3Copy})
+	fake.saveArgsForCall = append(fake.saveArgsForCall, HashStoreSaveArgs{arg1, arg2, arg3Copy})
 	stub := fake.SaveStub
 	fakeReturns := fake.saveReturns
 	fake.recordInvocation("Save", []interface{}{arg1, arg2, arg3Copy})
@@ -217,7 +235,15 @@ func (fake *HashStore) SaveArgsForCall(i int) (context.Context, map[string]scann
 	fake.saveMutex.RLock()
 	defer fake.saveMutex.RUnlock()
 	argsForCall := fake.saveArgsForCall[i]
-	return argsForCall.arg1, argsForCall.arg2, argsForCall.arg3
+	return argsForCall.Arg1, argsForCall.Arg2, argsForCall.Arg3
+}
+
+func (fake *HashStore) SaveArgs() []HashStoreSaveArgs {
+	fake.saveMutex.RLock()
+	defer fake.saveMutex.RUnlock()
+	args := make([]HashStoreSaveArgs, len(fake.saveArgsForCall))
+	copy(args, fake.saveArgsForCall)
+	return args
 }
 
 func (fake *HashStore) SaveReturns(result1 error) {
@@ -253,9 +279,18 @@ func (fake *HashStore) Invocations() map[string][][]interface{} {
 	return copiedInvocations
 }
 
+func (fake *HashStore) CallOrder() []string {
+	fake.invocationsMutex.RLock()
+	defer fake.invocationsMutex.RUnlock()
+	order := make([]string, len(fake.callOrder))
+	copy(order, fake.callOrder)
+	return order
+}
+
 func (fake *HashStore) recordInvocation(key string, args []interface{}) {
 	fake.invocationsMutex.Lock()
 	defer fake.invocationsMutex.Unlock()
+	fake.callOrder = append(fake.callOrder, key)
 	if fake.invocations == nil {
 		fake.invocations = map[string][][]interface{}{}
 	}
