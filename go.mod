@@ -8,47 +8,47 @@ replace (
 
 require (
 	github.com/IBM/sarama v1.62.0
-	github.com/bborbe/agent v0.154.0
-	github.com/bborbe/argument/v2 v2.13.14
-	github.com/bborbe/boltkv v1.17.1
+	github.com/bborbe/agent v0.159.1
+	github.com/bborbe/argument/v2 v2.13.15
+	github.com/bborbe/boltkv v1.18.3
 	github.com/bborbe/cqrs v0.6.19
-	github.com/bborbe/errors v1.7.1
-	github.com/bborbe/http v1.28.3
+	github.com/bborbe/errors v1.7.4
+	github.com/bborbe/http v1.29.0
 	github.com/bborbe/kafka v1.30.5
-	github.com/bborbe/kv v1.21.32
+	github.com/bborbe/kv v1.21.34
 	github.com/bborbe/log v1.7.11
 	github.com/bborbe/metrics v0.6.16
 	github.com/bborbe/notification v0.7.13
-	github.com/bborbe/run v1.13.0
-	github.com/bborbe/sentry v1.11.1
-	github.com/bborbe/service v1.12.2
-	github.com/bborbe/time v1.27.31
-	github.com/bborbe/validation v1.5.13
-	github.com/bborbe/vault-cli v0.203.1
+	github.com/bborbe/run v1.13.2
+	github.com/bborbe/sentry v1.11.3
+	github.com/bborbe/service v1.12.4
+	github.com/bborbe/time v1.27.33
+	github.com/bborbe/validation v1.5.15
+	github.com/bborbe/vault v0.7.0
 	github.com/golang/glog v1.2.5
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/mux v1.8.1
-	github.com/onsi/ginkgo/v2 v2.35.0
-	github.com/onsi/gomega v1.44.0
+	github.com/onsi/ginkgo/v2 v2.40.2
+	github.com/onsi/gomega v1.47.4
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
-	go.etcd.io/bbolt v1.5.0
+	go.etcd.io/bbolt v1.5.1
 	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
-	github.com/bborbe/collection v1.21.10 // indirect
+	github.com/bborbe/collection v1.21.12 // indirect
 	github.com/bborbe/k8s v1.17.0 // indirect
-	github.com/bborbe/math v1.4.22 // indirect
-	github.com/bborbe/parse v1.12.10 // indirect
+	github.com/bborbe/math v1.4.24 // indirect
+	github.com/bborbe/parse v1.12.12 // indirect
 	github.com/bborbe/strimzi v1.9.1 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/eapache/go-resiliency v1.7.0 // indirect
 	github.com/fxamacker/cbor/v2 v2.10.0 // indirect
-	github.com/getsentry/sentry-go v0.50.0 // indirect
+	github.com/getsentry/sentry-go v0.50.1 // indirect
 	github.com/go-errors/errors v1.5.1 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-openapi/jsonpointer v1.0.3 // indirect
@@ -60,7 +60,7 @@ require (
 	github.com/go-task/slim-sprig/v3 v3.0.0 // indirect
 	github.com/google/gnostic-models v0.7.1 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
-	github.com/google/pprof v0.0.0-20261118010117-084b33a85f63 // indirect
+	github.com/google/pprof v0.0.0-20261213200306-ca7c90aa472b // indirect
 	github.com/hashicorp/go-uuid v1.0.4 // indirect
 	github.com/jcmturner/aescts/v2 v2.0.0 // indirect
 	github.com/jcmturner/dnsutils/v2 v2.0.0 // indirect
@@ -82,16 +82,16 @@ require (
 	github.com/x448/float16 v0.8.4 // indirect
 	go.yaml.in/yaml/v2 v2.4.5 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
-	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/mod v0.44.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/term v0.48.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/term v0.49.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
-	golang.org/x/tools v0.53.0 // indirect
+	golang.org/x/tools v0.54.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect

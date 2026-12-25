@@ -7,7 +7,7 @@ package result
 import (
 	"strings"
 
-	"github.com/bborbe/vault-cli/pkg/domain"
+	"github.com/bborbe/vault/pkg/domain"
 )
 
 // CappedEscalatedStatus is the status a cap escalation moves a task to.
