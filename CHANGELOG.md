@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- chore: opt into `dockerBuild.autoBuild` (destinations `dockerhub`, `internal`) so a release tag builds and mirrors the controller image, as `agent-task-executor` already does. Without it no image is built for v0.40.0 and the nuke dev controller pin cannot move off v0.39.2.
+
 ## v0.40.0
 
 - refactor: switch vault domain types from github.com/bborbe/vault-cli/pkg/domain to github.com/bborbe/vault/pkg/domain and bump github.com/bborbe/agent to v0.159.1
