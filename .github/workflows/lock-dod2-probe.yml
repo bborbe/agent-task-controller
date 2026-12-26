@@ -1,0 +1,42 @@
+name: Lock DoD2 Probe
+
+# Runs the DoD2 controller lock-check harness on a push to this branch only:
+# builds the released git-rest v0.51.0 and vault-api v0.97.2 from source, runs
+# them against one throwaway bare remote, and drives the real planning-retry
+# gate with LOCK_ENABLED=true from this repo's v0.39.2.
+on:
+  push:
+    branches:
+      - test/lock-dod2-probe
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run lock DoD2 probe
+        shell: bash
+        env:
+          GIT_REST_REF: v0.51.0
+          VAULT_API_REF: v0.97.2
+          WORKDIR: ${{ runner.temp }}/lock-dod2-probe
+        run: bash hack/lock-dod2-probe.sh 2>&1 | tee "$RUNNER_TEMP/lock-dod2-probe.log"
+
+      - name: Upload probe log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lock-dod2-probe-log
+          path: ${{ runner.temp }}/lock-dod2-probe.log
