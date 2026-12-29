@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- feat: add the three unstarted-queue Prometheus gauge families `agent_controller_unstarted_tasks`, `agent_controller_unstarted_oldest_age_seconds` and `agent_controller_unstarted_time_to_drain_seconds`, labelled by `vault`, `stage` and `assignee`, exposed through `metrics.Metrics` accessors
+- feat: classify unstarted task records and publish per-`(stage, assignee)` queue depth and oldest age from the existing single metrics pass, deleting vanished pairs scoped to the controller's vault
+- feat: observe cross-pass completions in memory over a trailing 3600-second window and publish `agent_controller_unstarted_time_to_drain_seconds` as depth × 3600 ÷ completions, `+Inf` when none, deleting vanished pairs scoped to the controller's vault
+- feat: **unstarted queue metrics: the controller now publishes `agent_controller_unstarted_tasks`, `agent_controller_unstarted_oldest_age_seconds` and `agent_controller_unstarted_time_to_drain_seconds`, each labelled `vault`, `stage` and `assignee`.** Depth counts unstarted records (open, `queued_at` set, no job started) per `(stage, assignee)` pair, oldest age is the maximum age measured from `queued_at`, and time to drain is depth × 3600 ÷ completions observed in the trailing 3600 seconds, `+Inf` when none were observed. Completions are observed across passes in memory and do not survive a restart; a pair that empties is deleted from the exposition scoped to the controller's own vault; all three ride the existing 5-minute metrics pass with no new ticker or listing.
+
 ## v0.40.1
 
 - chore: opt into `dockerBuild.autoBuild` (destinations `dockerhub`, `internal`) so a release tag builds and mirrors the controller image, as `agent-task-executor` already does. Without it no image is built for v0.40.0 and the nuke dev controller pin cannot move off v0.39.2.

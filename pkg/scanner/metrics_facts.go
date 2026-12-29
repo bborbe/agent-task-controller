@@ -53,6 +53,29 @@ type fileFacts struct {
 	censusPair openTaskPair
 	censusOpen bool
 
+	// queuePair is the record's (stage, assignee) frontmatter values verbatim,
+	// read for every parsed record so the completion tracking added later can
+	// attribute a terminal record to the pair it completed in.
+	queuePair unstartedPair
+
+	// taskIdentifier is the record's task_identifier frontmatter value, "" when
+	// missing or non-string. It is the identity a completion is matched on when
+	// non-empty, falling back to the vault-relative path when empty.
+	taskIdentifier string
+
+	// terminal is a completed or aborted record: terminal now after open in the
+	// previous pass is one completion. "hold" is not terminal here.
+	terminal bool
+
+	// unstarted is true when the record is open, carries a non-empty queued_at
+	// and has no job started (job_started_at absent, empty or whitespace-only).
+	// unstartedQueuedAt is the parsed anchor and unstartedHasQueuedAt reports
+	// whether it parsed; an unparseable queued_at still counts toward depth but
+	// contributes no age.
+	unstarted            bool
+	unstartedQueuedAt    time.Time
+	unstartedHasQueuedAt bool
+
 	// parked is the parked-probe gauge contribution.
 	parked bool
 
@@ -76,6 +99,9 @@ type fileFacts struct {
 // a value frozen at classification time.
 func factsOf(fmMap map[string]interface{}, content []byte, updatedAt *time.Time) fileFacts {
 	facts := fileFacts{updatedAt: updatedAt}
+	facts.taskIdentifier = stringField(fmMap, "task_identifier")
+	status := stringField(fmMap, "status")
+	facts.terminal = status == "completed" || status == "aborted"
 
 	switch anchor, state := taskAgeAnchorOf(fmMap); state {
 	case taskAgeTerminal:
@@ -89,6 +115,16 @@ func factsOf(fmMap map[string]interface{}, content []byte, updatedAt *time.Time)
 	if pair, open := openTaskPairFromMap(fmMap); open {
 		facts.censusPair = pair
 		facts.censusOpen = true
+	}
+
+	facts.queuePair = unstartedPair{
+		stage:    stringField(fmMap, "stage"),
+		assignee: stringField(fmMap, "assignee"),
+	}
+	if unstarted, queuedAt, hasQueuedAt := unstartedFromMap(fmMap); unstarted {
+		facts.unstarted = true
+		facts.unstartedQueuedAt = queuedAt
+		facts.unstartedHasQueuedAt = hasQueuedAt
 	}
 
 	facts.parked = isParkedProbe(fmMap)

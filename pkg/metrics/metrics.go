@@ -45,6 +45,16 @@ type Metrics interface {
 	// prometheus.Gauge because the caller both Set()s every present pair and
 	// DeleteLabelValues()s the pairs that vanished, and only the vector exposes both.
 	OpenTasks() *prometheus.GaugeVec
+	// UnstartedTasks returns the unstarted-queue depth vector, labelled by vault,
+	// stage and assignee in that declaration order — the same order
+	// WithLabelValues and DeleteLabelValues take.
+	UnstartedTasks() *prometheus.GaugeVec
+	// UnstartedOldestAgeSeconds returns the oldest-unstarted-age vector, labelled
+	// by vault, stage and assignee in that declaration order.
+	UnstartedOldestAgeSeconds() *prometheus.GaugeVec
+	// UnstartedTimeToDrainSeconds returns the time-to-drain vector, labelled by
+	// vault, stage and assignee in that declaration order.
+	UnstartedTimeToDrainSeconds() *prometheus.GaugeVec
 }
 
 // defaultMetrics implements Metrics using promauto-registered counters.
@@ -131,6 +141,18 @@ func (m *defaultMetrics) TaskAgeBucketTasks(vault string, bucket TaskAgeBucket) 
 
 func (m *defaultMetrics) OpenTasks() *prometheus.GaugeVec {
 	return OpenTasks
+}
+
+func (m *defaultMetrics) UnstartedTasks() *prometheus.GaugeVec {
+	return UnstartedTasks
+}
+
+func (m *defaultMetrics) UnstartedOldestAgeSeconds() *prometheus.GaugeVec {
+	return UnstartedOldestAgeSeconds
+}
+
+func (m *defaultMetrics) UnstartedTimeToDrainSeconds() *prometheus.GaugeVec {
+	return UnstartedTimeToDrainSeconds
 }
 
 // ScanCyclesTotal counts scan cycle completions by result.
@@ -468,6 +490,70 @@ var OpenTasks = promauto.NewGaugeVec(
 		Help: "Number of open task records per (phase, task_type) pair, by vault. A pair that empties disappears from the exposition rather than lingering at 0.",
 	},
 	[]string{"vault", "phase", "task_type"},
+)
+
+// UnstartedTasks is the number of unstarted task records in each (stage, assignee)
+// pair of this controller's own vault.
+//
+// It is a level, not a counter: the dedicated metrics ticker recomputes it from
+// scratch on every pass and Set()s each pair's count, so the value is the board's
+// count rather than a running total.
+//
+// A record is unstarted when it is open (status neither completed, aborted nor
+// hold), its queued_at field is present and non-empty, and its job_started_at
+// field is absent, empty or whitespace-only. stage and assignee are the record's
+// own frontmatter values passed through verbatim.
+//
+// A pair that empties disappears from the exposition entirely rather than
+// lingering at 0: the recompute deletes the series for every pair the previous
+// pass published and this pass did not see, scoped to this controller's own vault
+// label so another controller's series are never touched.
+//
+// There is no init() pre-initialisation: the pair set is data-dependent.
+var UnstartedTasks = promauto.NewGaugeVec(
+	prometheus.GaugeOpts{
+		Name: "agent_controller_unstarted_tasks",
+		Help: "Number of unstarted task records per (stage, assignee) pair, by vault. A record is unstarted when it is open, queued_at is set and no job has started.",
+	},
+	[]string{"vault", "stage", "assignee"},
+)
+
+// UnstartedOldestAgeSeconds is the age in seconds of the oldest unstarted task
+// record in each (stage, assignee) pair of this controller's own vault.
+//
+// It is a level, not a counter: the dedicated metrics ticker recomputes it from
+// scratch on every pass and Set()s each pair's value. The age is measured from
+// the record's queued_at to the pass clock, truncated to whole seconds and
+// clamped at 0 when queued_at lies in the future. A pair whose unstarted records
+// all carry an unparseable queued_at publishes 0.
+//
+// A pair that empties disappears from the exposition entirely rather than
+// lingering at 0, scoped to this controller's own vault label.
+var UnstartedOldestAgeSeconds = promauto.NewGaugeVec(
+	prometheus.GaugeOpts{
+		Name: "agent_controller_unstarted_oldest_age_seconds",
+		Help: "Age in seconds of the oldest unstarted task record per (stage, assignee) pair, by vault.",
+	},
+	[]string{"vault", "stage", "assignee"},
+)
+
+// UnstartedTimeToDrainSeconds is the time in seconds the unstarted queue of each
+// (stage, assignee) pair of this controller's own vault will take to drain.
+//
+// It is a level, not a counter: the dedicated metrics ticker recomputes it from
+// scratch on every pass and Set()s each pair's value. The value is the pair's
+// unstarted depth times 3600 divided by the number of completions observed in the
+// trailing 3600-second window; when no completion was observed in that window it
+// is +Inf. Completion history is in memory only and does not survive a restart.
+//
+// A pair that empties disappears from the exposition entirely rather than
+// lingering at 0, scoped to this controller's own vault label.
+var UnstartedTimeToDrainSeconds = promauto.NewGaugeVec(
+	prometheus.GaugeOpts{
+		Name: "agent_controller_unstarted_time_to_drain_seconds",
+		Help: "Time in seconds to drain the unstarted queue per (stage, assignee) pair, by vault: depth * 3600 / completions in the trailing hour, or +Inf when none.",
+	},
+	[]string{"vault", "stage", "assignee"},
 )
 
 func init() {
