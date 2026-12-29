@@ -1,9 +1,10 @@
 ---
-status: verifying
+status: completed
 approved: "2026-12-29T00:46:00Z"
 generating: "2026-12-29T00:51:55Z"
 prompted: "2026-12-29T01:30:42Z"
 verifying: "2026-12-29T01:44:01Z"
+completed: "2026-12-29T02:06:51Z"
 branch: dark-factory/unstarted-queue-metrics
 task: 04bd733b-cf19-5634-bd5d-88547f460074
 ---
