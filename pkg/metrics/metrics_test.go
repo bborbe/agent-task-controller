@@ -244,6 +244,101 @@ var _ = Describe("open task census metrics (spec 020)", func() {
 	})
 })
 
+var _ = Describe("unstarted queue metrics (spec 025)", func() {
+	// gatherUnstartedValue returns the gauge value of the unstarted-queue sample
+	// whose vault, stage and assignee labels all match, and whether it exists.
+	gatherUnstartedValue := func(
+		mf *dto.MetricFamily,
+		vault string,
+		stage string,
+		assignee string,
+	) (float64, bool) {
+		for _, m := range mf.GetMetric() {
+			labels := make(map[string]string, len(m.GetLabel()))
+			for _, lp := range m.GetLabel() {
+				labels[lp.GetName()] = lp.GetValue()
+			}
+			if labels["vault"] == vault && labels["stage"] == stage &&
+				labels["assignee"] == assignee {
+				return m.GetGauge().GetValue(), true
+			}
+		}
+		return 0, false
+	}
+
+	It("registers each family as a gauge with exactly the frozen label names", func() {
+		metrics.New().UnstartedTasks().
+			WithLabelValues("spec-025-labels", "dev", "github-update-go-agent").
+			Set(1)
+		metrics.New().UnstartedOldestAgeSeconds().
+			WithLabelValues("spec-025-labels", "dev", "github-update-go-agent").
+			Set(2)
+		metrics.New().UnstartedTimeToDrainSeconds().
+			WithLabelValues("spec-025-labels", "dev", "github-update-go-agent").
+			Set(3)
+
+		mfs, err := prometheus.DefaultGatherer.Gather()
+		Expect(err).NotTo(HaveOccurred())
+
+		for _, name := range []string{
+			"agent_controller_unstarted_tasks",
+			"agent_controller_unstarted_oldest_age_seconds",
+			"agent_controller_unstarted_time_to_drain_seconds",
+		} {
+			family := findMetricFamily(mfs, name)
+			Expect(family).NotTo(BeNil(), name+" family must be registered")
+			Expect(family.GetType()).To(Equal(dto.MetricType_GAUGE))
+			// The DTO reports label names sorted, so assert the exact set rather than
+			// the declaration order.
+			Expect(metricFamilyLabelNames(family)).To(ConsistOf("vault", "stage", "assignee"))
+		}
+	})
+
+	It("reads back the values the default implementation wrote", func() {
+		metrics.New().UnstartedTasks().
+			WithLabelValues("spec-025-labels", "dev", "github-update-go-agent").
+			Set(1)
+		metrics.New().UnstartedOldestAgeSeconds().
+			WithLabelValues("spec-025-labels", "dev", "github-update-go-agent").
+			Set(2)
+		metrics.New().UnstartedTimeToDrainSeconds().
+			WithLabelValues("spec-025-labels", "dev", "github-update-go-agent").
+			Set(3)
+
+		mfs, err := prometheus.DefaultGatherer.Gather()
+		Expect(err).NotTo(HaveOccurred())
+
+		for _, tc := range []struct {
+			name  string
+			value float64
+		}{
+			{"agent_controller_unstarted_tasks", 1},
+			{"agent_controller_unstarted_oldest_age_seconds", 2},
+			{"agent_controller_unstarted_time_to_drain_seconds", 3},
+		} {
+			family := findMetricFamily(mfs, tc.name)
+			Expect(family).NotTo(BeNil(), tc.name+" family must be registered")
+
+			value, found := gatherUnstartedValue(
+				family,
+				"spec-025-labels",
+				"dev",
+				"github-update-go-agent",
+			)
+			Expect(found).To(BeTrue(), "the spec-025-labels sample must exist")
+			Expect(value).To(BeNumerically("==", tc.value))
+		}
+	})
+
+	It("returns the registered collector itself", func() {
+		Expect(metrics.New().UnstartedTasks()).To(BeIdenticalTo(metrics.UnstartedTasks))
+		Expect(metrics.New().UnstartedOldestAgeSeconds()).
+			To(BeIdenticalTo(metrics.UnstartedOldestAgeSeconds))
+		Expect(metrics.New().UnstartedTimeToDrainSeconds()).
+			To(BeIdenticalTo(metrics.UnstartedTimeToDrainSeconds))
+	})
+})
+
 // findMetricFamily returns the family with the given name, or nil when absent.
 func findMetricFamily(mfs []*dto.MetricFamily, name string) *dto.MetricFamily {
 	for _, mf := range mfs {

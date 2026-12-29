@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- feat: add the three unstarted-queue Prometheus gauge families `agent_controller_unstarted_tasks`, `agent_controller_unstarted_oldest_age_seconds` and `agent_controller_unstarted_time_to_drain_seconds`, labelled by `vault`, `stage` and `assignee`, exposed through `metrics.Metrics` accessors
+
 ## v0.40.1
 
 - chore: opt into `dockerBuild.autoBuild` (destinations `dockerhub`, `internal`) so a release tag builds and mirrors the controller image, as `agent-task-executor` already does. Without it no image is built for v0.40.0 and the nuke dev controller pin cannot move off v0.39.2.

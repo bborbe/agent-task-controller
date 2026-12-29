@@ -206,6 +206,36 @@ type Metrics struct {
 	tasksPublishedTotalReturnsOnCall map[int]struct {
 		result1 prometheus.Counter
 	}
+	UnstartedOldestAgeSecondsStub        func() *prometheus.GaugeVec
+	unstartedOldestAgeSecondsMutex       sync.RWMutex
+	unstartedOldestAgeSecondsArgsForCall []struct {
+	}
+	unstartedOldestAgeSecondsReturns struct {
+		result1 *prometheus.GaugeVec
+	}
+	unstartedOldestAgeSecondsReturnsOnCall map[int]struct {
+		result1 *prometheus.GaugeVec
+	}
+	UnstartedTasksStub        func() *prometheus.GaugeVec
+	unstartedTasksMutex       sync.RWMutex
+	unstartedTasksArgsForCall []struct {
+	}
+	unstartedTasksReturns struct {
+		result1 *prometheus.GaugeVec
+	}
+	unstartedTasksReturnsOnCall map[int]struct {
+		result1 *prometheus.GaugeVec
+	}
+	UnstartedTimeToDrainSecondsStub        func() *prometheus.GaugeVec
+	unstartedTimeToDrainSecondsMutex       sync.RWMutex
+	unstartedTimeToDrainSecondsArgsForCall []struct {
+	}
+	unstartedTimeToDrainSecondsReturns struct {
+		result1 *prometheus.GaugeVec
+	}
+	unstartedTimeToDrainSecondsReturnsOnCall map[int]struct {
+		result1 *prometheus.GaugeVec
+	}
 	UpdateGoStuckPlanningTasksStub        func() prometheus.Gauge
 	updateGoStuckPlanningTasksMutex       sync.RWMutex
 	updateGoStuckPlanningTasksArgsForCall []struct {
@@ -1286,6 +1316,165 @@ func (fake *Metrics) TasksPublishedTotalReturnsOnCall(i int, result1 prometheus.
 	}
 	fake.tasksPublishedTotalReturnsOnCall[i] = struct {
 		result1 prometheus.Counter
+	}{result1}
+}
+
+func (fake *Metrics) UnstartedOldestAgeSeconds() *prometheus.GaugeVec {
+	fake.unstartedOldestAgeSecondsMutex.Lock()
+	ret, specificReturn := fake.unstartedOldestAgeSecondsReturnsOnCall[len(fake.unstartedOldestAgeSecondsArgsForCall)]
+	fake.unstartedOldestAgeSecondsArgsForCall = append(fake.unstartedOldestAgeSecondsArgsForCall, struct {
+	}{})
+	stub := fake.UnstartedOldestAgeSecondsStub
+	fakeReturns := fake.unstartedOldestAgeSecondsReturns
+	fake.recordInvocation("UnstartedOldestAgeSeconds", []interface{}{})
+	fake.unstartedOldestAgeSecondsMutex.Unlock()
+	if stub != nil {
+		return stub()
+	}
+	if specificReturn {
+		return ret.result1
+	}
+	return fakeReturns.result1
+}
+
+func (fake *Metrics) UnstartedOldestAgeSecondsCallCount() int {
+	fake.unstartedOldestAgeSecondsMutex.RLock()
+	defer fake.unstartedOldestAgeSecondsMutex.RUnlock()
+	return len(fake.unstartedOldestAgeSecondsArgsForCall)
+}
+
+func (fake *Metrics) UnstartedOldestAgeSecondsCalls(stub func() *prometheus.GaugeVec) {
+	fake.unstartedOldestAgeSecondsMutex.Lock()
+	defer fake.unstartedOldestAgeSecondsMutex.Unlock()
+	fake.UnstartedOldestAgeSecondsStub = stub
+}
+
+func (fake *Metrics) UnstartedOldestAgeSecondsReturns(result1 *prometheus.GaugeVec) {
+	fake.unstartedOldestAgeSecondsMutex.Lock()
+	defer fake.unstartedOldestAgeSecondsMutex.Unlock()
+	fake.UnstartedOldestAgeSecondsStub = nil
+	fake.unstartedOldestAgeSecondsReturns = struct {
+		result1 *prometheus.GaugeVec
+	}{result1}
+}
+
+func (fake *Metrics) UnstartedOldestAgeSecondsReturnsOnCall(i int, result1 *prometheus.GaugeVec) {
+	fake.unstartedOldestAgeSecondsMutex.Lock()
+	defer fake.unstartedOldestAgeSecondsMutex.Unlock()
+	fake.UnstartedOldestAgeSecondsStub = nil
+	if fake.unstartedOldestAgeSecondsReturnsOnCall == nil {
+		fake.unstartedOldestAgeSecondsReturnsOnCall = make(map[int]struct {
+			result1 *prometheus.GaugeVec
+		})
+	}
+	fake.unstartedOldestAgeSecondsReturnsOnCall[i] = struct {
+		result1 *prometheus.GaugeVec
+	}{result1}
+}
+
+func (fake *Metrics) UnstartedTasks() *prometheus.GaugeVec {
+	fake.unstartedTasksMutex.Lock()
+	ret, specificReturn := fake.unstartedTasksReturnsOnCall[len(fake.unstartedTasksArgsForCall)]
+	fake.unstartedTasksArgsForCall = append(fake.unstartedTasksArgsForCall, struct {
+	}{})
+	stub := fake.UnstartedTasksStub
+	fakeReturns := fake.unstartedTasksReturns
+	fake.recordInvocation("UnstartedTasks", []interface{}{})
+	fake.unstartedTasksMutex.Unlock()
+	if stub != nil {
+		return stub()
+	}
+	if specificReturn {
+		return ret.result1
+	}
+	return fakeReturns.result1
+}
+
+func (fake *Metrics) UnstartedTasksCallCount() int {
+	fake.unstartedTasksMutex.RLock()
+	defer fake.unstartedTasksMutex.RUnlock()
+	return len(fake.unstartedTasksArgsForCall)
+}
+
+func (fake *Metrics) UnstartedTasksCalls(stub func() *prometheus.GaugeVec) {
+	fake.unstartedTasksMutex.Lock()
+	defer fake.unstartedTasksMutex.Unlock()
+	fake.UnstartedTasksStub = stub
+}
+
+func (fake *Metrics) UnstartedTasksReturns(result1 *prometheus.GaugeVec) {
+	fake.unstartedTasksMutex.Lock()
+	defer fake.unstartedTasksMutex.Unlock()
+	fake.UnstartedTasksStub = nil
+	fake.unstartedTasksReturns = struct {
+		result1 *prometheus.GaugeVec
+	}{result1}
+}
+
+func (fake *Metrics) UnstartedTasksReturnsOnCall(i int, result1 *prometheus.GaugeVec) {
+	fake.unstartedTasksMutex.Lock()
+	defer fake.unstartedTasksMutex.Unlock()
+	fake.UnstartedTasksStub = nil
+	if fake.unstartedTasksReturnsOnCall == nil {
+		fake.unstartedTasksReturnsOnCall = make(map[int]struct {
+			result1 *prometheus.GaugeVec
+		})
+	}
+	fake.unstartedTasksReturnsOnCall[i] = struct {
+		result1 *prometheus.GaugeVec
+	}{result1}
+}
+
+func (fake *Metrics) UnstartedTimeToDrainSeconds() *prometheus.GaugeVec {
+	fake.unstartedTimeToDrainSecondsMutex.Lock()
+	ret, specificReturn := fake.unstartedTimeToDrainSecondsReturnsOnCall[len(fake.unstartedTimeToDrainSecondsArgsForCall)]
+	fake.unstartedTimeToDrainSecondsArgsForCall = append(fake.unstartedTimeToDrainSecondsArgsForCall, struct {
+	}{})
+	stub := fake.UnstartedTimeToDrainSecondsStub
+	fakeReturns := fake.unstartedTimeToDrainSecondsReturns
+	fake.recordInvocation("UnstartedTimeToDrainSeconds", []interface{}{})
+	fake.unstartedTimeToDrainSecondsMutex.Unlock()
+	if stub != nil {
+		return stub()
+	}
+	if specificReturn {
+		return ret.result1
+	}
+	return fakeReturns.result1
+}
+
+func (fake *Metrics) UnstartedTimeToDrainSecondsCallCount() int {
+	fake.unstartedTimeToDrainSecondsMutex.RLock()
+	defer fake.unstartedTimeToDrainSecondsMutex.RUnlock()
+	return len(fake.unstartedTimeToDrainSecondsArgsForCall)
+}
+
+func (fake *Metrics) UnstartedTimeToDrainSecondsCalls(stub func() *prometheus.GaugeVec) {
+	fake.unstartedTimeToDrainSecondsMutex.Lock()
+	defer fake.unstartedTimeToDrainSecondsMutex.Unlock()
+	fake.UnstartedTimeToDrainSecondsStub = stub
+}
+
+func (fake *Metrics) UnstartedTimeToDrainSecondsReturns(result1 *prometheus.GaugeVec) {
+	fake.unstartedTimeToDrainSecondsMutex.Lock()
+	defer fake.unstartedTimeToDrainSecondsMutex.Unlock()
+	fake.UnstartedTimeToDrainSecondsStub = nil
+	fake.unstartedTimeToDrainSecondsReturns = struct {
+		result1 *prometheus.GaugeVec
+	}{result1}
+}
+
+func (fake *Metrics) UnstartedTimeToDrainSecondsReturnsOnCall(i int, result1 *prometheus.GaugeVec) {
+	fake.unstartedTimeToDrainSecondsMutex.Lock()
+	defer fake.unstartedTimeToDrainSecondsMutex.Unlock()
+	fake.UnstartedTimeToDrainSecondsStub = nil
+	if fake.unstartedTimeToDrainSecondsReturnsOnCall == nil {
+		fake.unstartedTimeToDrainSecondsReturnsOnCall = make(map[int]struct {
+			result1 *prometheus.GaugeVec
+		})
+	}
+	fake.unstartedTimeToDrainSecondsReturnsOnCall[i] = struct {
+		result1 *prometheus.GaugeVec
 	}{result1}
 }
 
