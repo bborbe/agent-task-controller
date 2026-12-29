@@ -89,7 +89,7 @@ func (v *vaultScanner) recomputeVaultMetrics(
 	// that keeps contributing to a gauge.
 	previous := v.metricsFacts
 	next := make(map[string]fileFacts, len(paths))
-	tally := newMetricsTally(len(v.openTaskPairs))
+	tally := newMetricsTally(len(v.openTaskPairs), len(v.unstartedPairs))
 
 	for _, relPath := range paths {
 		select {
@@ -111,6 +111,7 @@ func (v *vaultScanner) recomputeVaultMetrics(
 
 	v.publishTaskAgeCounts(tally.ageCounts, tally.oldest, v.vaultName)
 	v.publishCensusCounts(tally.censusCounts)
+	v.publishUnstartedQueueCounts(tally.unstartedCounts, tally.unstartedOldest)
 	// Set last, and only on a completed pass: the early returns above must leave the
 	// previous value in place rather than publish 0 for a listing that never ran.
 	v.metrics.HealthcheckParkedProbes().Set(float64(tally.parkedProbes))
@@ -123,18 +124,22 @@ func (v *vaultScanner) recomputeVaultMetrics(
 // decisions — including the two time-dependent comparisons against `now` — live in
 // one place, beside the reason they are not cached.
 type metricsTally struct {
-	ageCounts     map[metrics.TaskAgeBucket]int
-	oldest        time.Duration
-	censusCounts  map[openTaskPair]int
-	parkedProbes  int
-	stuckPlanning int
-	candidates    []string
+	ageCounts       map[metrics.TaskAgeBucket]int
+	oldest          time.Duration
+	censusCounts    map[openTaskPair]int
+	unstartedCounts map[unstartedPair]int
+	unstartedOldest map[unstartedPair]time.Duration
+	parkedProbes    int
+	stuckPlanning   int
+	candidates      []string
 }
 
-func newMetricsTally(censusCapacity int) *metricsTally {
+func newMetricsTally(censusCapacity, unstartedCapacity int) *metricsTally {
 	return &metricsTally{
-		ageCounts:    make(map[metrics.TaskAgeBucket]int, len(metrics.AvailableTaskAgeBuckets)),
-		censusCounts: make(map[openTaskPair]int, censusCapacity),
+		ageCounts:       make(map[metrics.TaskAgeBucket]int, len(metrics.AvailableTaskAgeBuckets)),
+		censusCounts:    make(map[openTaskPair]int, censusCapacity),
+		unstartedCounts: make(map[unstartedPair]int, unstartedCapacity),
+		unstartedOldest: make(map[unstartedPair]time.Duration),
 	}
 }
 
@@ -176,6 +181,7 @@ func (t *metricsTally) add(relPath string, facts fileFacts, now time.Time) {
 	if facts.censusOpen {
 		t.censusCounts[facts.censusPair]++
 	}
+	t.addUnstarted(facts, now)
 
 	// The candidate list the periodic sweep escalates. The clause is the cheap
 	// pre-filter only: escalateCappedContent re-checks every clause against the
@@ -185,5 +191,25 @@ func (t *metricsTally) add(relPath string, facts fileFacts, now time.Time) {
 	// exists to park.
 	if facts.capped {
 		t.candidates = append(t.candidates, relPath)
+	}
+}
+
+// addUnstarted folds one record's unstarted contribution into the pass. Depth
+// counts every unstarted record; the oldest age takes the maximum over the records
+// whose queued_at parsed, truncated to whole seconds and clamped at 0.
+func (t *metricsTally) addUnstarted(facts fileFacts, now time.Time) {
+	if !facts.unstarted {
+		return
+	}
+	t.unstartedCounts[facts.queuePair]++
+	if !facts.unstartedHasQueuedAt {
+		return
+	}
+	age := now.Sub(facts.unstartedQueuedAt).Truncate(time.Second)
+	if age < 0 {
+		age = 0
+	}
+	if age > t.unstartedOldest[facts.queuePair] {
+		t.unstartedOldest[facts.queuePair] = age
 	}
 }

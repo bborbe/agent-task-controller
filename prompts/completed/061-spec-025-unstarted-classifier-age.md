@@ -1,7 +1,13 @@
 ---
-status: draft
+status: completed
 spec: [025-unstarted-queue-metrics]
+summary: Extended the single metrics pass to classify unstarted records and publish per-(stage, assignee) depth and oldest-age gauges with vault-scoped deletion and focused internal specs.
+execution_id: 04bd733b-cf19-5634-bd5d-88547f460074-exec-061-spec-025-unstarted-classifier-age
+dark-factory-version: dev
 created: "2026-12-29T02:05:00Z"
+queued: "2026-12-29T01:47:20Z"
+started: "2026-12-29T01:47:21Z"
+completed: "2026-12-29T01:55:25Z"
 branch: dark-factory/unstarted-queue-metrics
 task: 04bd733b-cf19-5634-bd5d-88547f460074
 ---

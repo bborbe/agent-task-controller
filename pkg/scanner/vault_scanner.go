@@ -150,6 +150,13 @@ type vaultScanner struct {
 	// goroutine and never overlaps itself.
 	openTaskPairs map[openTaskPair]struct{}
 
+	// unstartedPairs is the set of (stage, assignee) pairs the previous unstarted
+	// queue pass published, so the next pass can delete the ones that vanished. It
+	// is a nil map — a valid empty set — until the first successful pass, which is
+	// why neither constructor initialises it. Single-goroutine: the metrics pass runs
+	// inline in Run's goroutine and never overlaps itself.
+	unstartedPairs map[unstartedPair]struct{}
+
 	// metricsFacts caches one file's time-independent classification, keyed by
 	// vault-relative path, so the metrics pass re-reads only files whose listing
 	// stamp moved since the previous pass. It stores facts, never rendered results:

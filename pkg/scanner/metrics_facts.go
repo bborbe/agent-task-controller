@@ -53,6 +53,20 @@ type fileFacts struct {
 	censusPair openTaskPair
 	censusOpen bool
 
+	// queuePair is the record's (stage, assignee) frontmatter values verbatim,
+	// read for every parsed record so the completion tracking added later can
+	// attribute a terminal record to the pair it completed in.
+	queuePair unstartedPair
+
+	// unstarted is true when the record is open, carries a non-empty queued_at
+	// and has no job started (job_started_at absent, empty or whitespace-only).
+	// unstartedQueuedAt is the parsed anchor and unstartedHasQueuedAt reports
+	// whether it parsed; an unparseable queued_at still counts toward depth but
+	// contributes no age.
+	unstarted            bool
+	unstartedQueuedAt    time.Time
+	unstartedHasQueuedAt bool
+
 	// parked is the parked-probe gauge contribution.
 	parked bool
 
@@ -89,6 +103,16 @@ func factsOf(fmMap map[string]interface{}, content []byte, updatedAt *time.Time)
 	if pair, open := openTaskPairFromMap(fmMap); open {
 		facts.censusPair = pair
 		facts.censusOpen = true
+	}
+
+	facts.queuePair = unstartedPair{
+		stage:    stringField(fmMap, "stage"),
+		assignee: stringField(fmMap, "assignee"),
+	}
+	if unstarted, queuedAt, hasQueuedAt := unstartedFromMap(fmMap); unstarted {
+		facts.unstarted = true
+		facts.unstartedQueuedAt = queuedAt
+		facts.unstartedHasQueuedAt = hasQueuedAt
 	}
 
 	facts.parked = isParkedProbe(fmMap)
