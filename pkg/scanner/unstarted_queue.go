@@ -5,9 +5,48 @@
 package scanner
 
 import (
+	"math"
 	"strings"
 	"time"
 )
+
+// unstartedCompletionWindow is the trailing window over which completions are
+// counted for the time-to-drain gauge. It is a package constant, not
+// configuration: no env var, flag or chart value sets or disables it.
+const unstartedCompletionWindow = 3600 * time.Second
+
+// unstartedCompletion is one observed completion: the pass clock that observed
+// the record turn terminal and the (stage, assignee) pair it completed in.
+type unstartedCompletion struct {
+	at   time.Time
+	pair unstartedPair
+}
+
+// pruneUnstartedCompletions keeps every completion whose recorded time lies
+// within unstartedCompletionWindow before now. A future timestamp (a backwards
+// clock jump) stays in the window until the clock catches up.
+func pruneUnstartedCompletions(
+	history []unstartedCompletion,
+	now time.Time,
+) []unstartedCompletion {
+	kept := make([]unstartedCompletion, 0, len(history))
+	for _, completion := range history {
+		if now.Sub(completion.at) > unstartedCompletionWindow {
+			continue
+		}
+		kept = append(kept, completion)
+	}
+	return kept
+}
+
+// unstartedTimeToDrain is depth × 3600 ÷ completions observed in the trailing
+// window, or +Inf when no completion was observed in the window.
+func unstartedTimeToDrain(depth int, completions int) float64 {
+	if completions <= 0 {
+		return math.Inf(1)
+	}
+	return float64(depth) * unstartedCompletionWindow.Seconds() / float64(completions)
+}
 
 // unstartedPair is the label pair (stage, assignee) one unstarted-queue sample
 // counts. The field order matches the gauge label order after "vault", which is
@@ -74,21 +113,29 @@ func jobStarted(fmMap map[string]interface{}) bool {
 	return true
 }
 
-// publishUnstartedQueueCounts writes the depth and oldest-age gauges for every
-// pair present in counts, then deletes the series of every pair the previous pass
-// published and this pass did not see. Delete, never Reset: DeleteLabelValues is
-// scoped to this controller's own vault value, so another controller's series are
-// never touched.
+// publishUnstartedQueueCounts writes the depth, oldest-age and time-to-drain
+// gauges for every pair present in counts, then deletes the series of every pair
+// the previous pass published and this pass did not see. Delete, never Reset:
+// DeleteLabelValues is scoped to this controller's own vault value, so another
+// controller's series are never touched.
 func (v *vaultScanner) publishUnstartedQueueCounts(
 	counts map[unstartedPair]int,
 	oldest map[unstartedPair]time.Duration,
+	completions []unstartedCompletion,
 ) {
 	depth := v.metrics.UnstartedTasks()
 	oldestAge := v.metrics.UnstartedOldestAgeSeconds()
+	timeToDrain := v.metrics.UnstartedTimeToDrainSeconds()
+	trailing := make(map[unstartedPair]int)
+	for _, completion := range completions {
+		trailing[completion.pair]++
+	}
 	for pair, count := range counts {
 		depth.WithLabelValues(v.vaultName, pair.stage, pair.assignee).Set(float64(count))
 		oldestAge.WithLabelValues(v.vaultName, pair.stage, pair.assignee).
 			Set(float64(oldest[pair] / time.Second))
+		timeToDrain.WithLabelValues(v.vaultName, pair.stage, pair.assignee).
+			Set(unstartedTimeToDrain(count, trailing[pair]))
 	}
 	for pair := range v.unstartedPairs {
 		if _, present := counts[pair]; present {
@@ -96,6 +143,7 @@ func (v *vaultScanner) publishUnstartedQueueCounts(
 		}
 		depth.DeleteLabelValues(v.vaultName, pair.stage, pair.assignee)
 		oldestAge.DeleteLabelValues(v.vaultName, pair.stage, pair.assignee)
+		timeToDrain.DeleteLabelValues(v.vaultName, pair.stage, pair.assignee)
 	}
 	v.unstartedPairs = make(map[unstartedPair]struct{}, len(counts))
 	for pair := range counts {

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - feat: add the three unstarted-queue Prometheus gauge families `agent_controller_unstarted_tasks`, `agent_controller_unstarted_oldest_age_seconds` and `agent_controller_unstarted_time_to_drain_seconds`, labelled by `vault`, `stage` and `assignee`, exposed through `metrics.Metrics` accessors
 - feat: classify unstarted task records and publish per-`(stage, assignee)` queue depth and oldest age from the existing single metrics pass, deleting vanished pairs scoped to the controller's vault
+- feat: observe cross-pass completions in memory over a trailing 3600-second window and publish `agent_controller_unstarted_time_to_drain_seconds` as depth × 3600 ÷ completions, `+Inf` when none, deleting vanished pairs scoped to the controller's vault
 
 ## v0.40.1
 

@@ -58,6 +58,15 @@ type fileFacts struct {
 	// attribute a terminal record to the pair it completed in.
 	queuePair unstartedPair
 
+	// taskIdentifier is the record's task_identifier frontmatter value, "" when
+	// missing or non-string. It is the identity a completion is matched on when
+	// non-empty, falling back to the vault-relative path when empty.
+	taskIdentifier string
+
+	// terminal is a completed or aborted record: terminal now after open in the
+	// previous pass is one completion. "hold" is not terminal here.
+	terminal bool
+
 	// unstarted is true when the record is open, carries a non-empty queued_at
 	// and has no job started (job_started_at absent, empty or whitespace-only).
 	// unstartedQueuedAt is the parsed anchor and unstartedHasQueuedAt reports
@@ -90,6 +99,9 @@ type fileFacts struct {
 // a value frozen at classification time.
 func factsOf(fmMap map[string]interface{}, content []byte, updatedAt *time.Time) fileFacts {
 	facts := fileFacts{updatedAt: updatedAt}
+	facts.taskIdentifier = stringField(fmMap, "task_identifier")
+	status := stringField(fmMap, "status")
+	facts.terminal = status == "completed" || status == "aborted"
 
 	switch anchor, state := taskAgeAnchorOf(fmMap); state {
 	case taskAgeTerminal:

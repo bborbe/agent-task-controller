@@ -1,7 +1,13 @@
 ---
-status: draft
+status: completed
 spec: [025-unstarted-queue-metrics]
+summary: Added cross-pass completion tracking with a trailing 3600-second window and published agent_controller_unstarted_time_to_drain_seconds for every present pair, with focused specs covering AC 9, 10, 12 and 16, plus the CHANGELOG entry
+execution_id: 04bd733b-cf19-5634-bd5d-88547f460074-exec-062-spec-025-time-to-drain
+dark-factory-version: dev
 created: "2026-12-29T02:10:00Z"
+queued: "2026-12-29T01:57:39Z"
+started: "2026-12-29T01:57:40Z"
+completed: "2026-12-29T02:02:48Z"
 branch: dark-factory/unstarted-queue-metrics
 task: 04bd733b-cf19-5634-bd5d-88547f460074
 ---

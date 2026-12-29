@@ -444,6 +444,6 @@ var _ = Describe("unstarted queue metrics", func() {
 				count++
 			}
 		}
-		Expect(count).To(Equal(2))
+		Expect(count).To(Equal(3))
 	})
 })

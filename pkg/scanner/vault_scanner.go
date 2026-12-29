@@ -157,6 +157,22 @@ type vaultScanner struct {
 	// inline in Run's goroutine and never overlaps itself.
 	unstartedPairs map[unstartedPair]struct{}
 
+	// nowFunc overrides the metrics pass clock when non-nil. It exists only so
+	// specs can drive consecutive passes with controlled clocks (trailing-window
+	// expiry); production leaves it nil and the pass reads time.Now() once per pass.
+	nowFunc func() time.Time
+
+	// unstartedPreviousOpen is the set of record identities (task_identifier when
+	// non-empty, else vault-relative path) that were open in the previous successful
+	// metrics pass. A record terminal now and present here is one completion. Nil
+	// until the first successful pass. Single-goroutine.
+	unstartedPreviousOpen map[string]struct{}
+
+	// unstartedCompletions is the in-memory trailing completion history, pruned to
+	// unstartedCompletionWindow on every successful pass. It does not survive a
+	// restart. Single-goroutine.
+	unstartedCompletions []unstartedCompletion
+
 	// metricsFacts caches one file's time-independent classification, keyed by
 	// vault-relative path, so the metrics pass re-reads only files whose listing
 	// stamp moved since the previous pass. It stores facts, never rendered results:
