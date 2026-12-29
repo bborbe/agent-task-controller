@@ -1,7 +1,13 @@
 ---
-status: draft
+status: completed
 spec: [025-unstarted-queue-metrics]
+summary: 'Added the ## Unstarted Queue Metrics cross-repo contract section to docs/controller-design.md and extended the existing ## Unreleased section in CHANGELOG.md with one feat: bullet naming the three series; no Go files changed.'
+execution_id: 04bd733b-cf19-5634-bd5d-88547f460074-exec-063-spec-025-contract-and-changelog
+dark-factory-version: dev
 created: "2026-12-29T02:15:00Z"
+queued: "2026-12-29T02:03:26Z"
+started: "2026-12-29T02:03:27Z"
+completed: "2026-12-29T02:06:44Z"
 branch: dark-factory/unstarted-queue-metrics
 task: 04bd733b-cf19-5634-bd5d-88547f460074
 ---

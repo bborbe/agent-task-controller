@@ -413,6 +413,32 @@ One gauge describes the open part of the board by phase and task type, scraped f
 
 The alert joins this series against the executor-side `executor_config_accepted` metric: an open pair with no accepted config is the defect. The alert rule, the resting-phase exclusion and the join expression live in `bborbe/nuke`. A change to the name, a label, the open definition or the cadence is a cross-repo change and needs its own spec that updates this section in the same change.
 
+## Unstarted Queue Metrics
+
+Three gauges describe the unstarted part of the board by stage pool and assignee, scraped from `/metrics`. All three are **levels**, not counters: the metrics pass recomputes them from scratch on every pass and `Set`s each pair's value, so two passes over an unchanged board publish the same values.
+
+| Series | Labels | Meaning |
+|---|---|---|
+| `agent_controller_unstarted_tasks` | `vault`, `stage`, `assignee` | Number of unstarted task records in each (stage, assignee) pair for this controller's own vault. |
+| `agent_controller_unstarted_oldest_age_seconds` | `vault`, `stage`, `assignee` | Age in seconds of the oldest unstarted task record in each (stage, assignee) pair for this controller's own vault. |
+| `agent_controller_unstarted_time_to_drain_seconds` | `vault`, `stage`, `assignee` | Time in seconds to drain the unstarted queue of each (stage, assignee) pair for this controller's own vault: depth × 3600 ÷ completions in the trailing 3600 seconds. |
+
+**Unstarted** is open — status neither completed, aborted nor hold (the same open set the task-age and census sections use) — with `queued_at` present and non-empty, and `job_started_at` absent, empty or whitespace-only. A held record is not unstarted, and a record failing any clause is not counted in any of the three series.
+
+`vault` is the controller's own configured `VAULT_NAME`, passed through verbatim; the vault-api display name is not applied. `stage` and `assignee` are the record's own frontmatter values passed through verbatim; a missing or non-string value is published as an empty label value and the record is still counted — no normalisation, no sentinel and no filtering.
+
+**Depth** is the number of unstarted records in the pair. **Oldest age** is the maximum over the pair's unstarted records of the pass clock minus `queued_at`, truncated to whole seconds and clamped at 0 when `queued_at` lies in the future; a `queued_at` parses as RFC3339 or as date-only `YYYY-MM-DD` read as midnight UTC. A present but unparseable `queued_at` contributes to depth but to no age; a pair whose unstarted records all have an unparseable `queued_at` publishes an oldest age of 0. One clock read is taken per pass.
+
+**Time to drain** is depth × 3600 ÷ the number of completions observed in the trailing 3600 seconds for the pair. When depth is greater than 0 and no completion was observed in the trailing window, the value is +Inf.
+
+**Completion.** A completion is a record non-terminal in the previous pass and terminal in this pass. A record terminal in both passes, open in both passes, or on hold in the previous pass is not a completion; a record that moves to hold is not a completion. A record is matched across passes by its `task_identifier` when non-empty, falling back to its vault-relative path. Completions are kept in memory only and do not survive a restart; a record renamed between passes with the same `task_identifier` still counts as one completion.
+
+**Empty pairs.** A pair that no longer has an unstarted record disappears from the exposition entirely rather than lingering at 0. The deletion is scoped to this controller's own `vault` value, so a second controller's series are never touched, and a blanket reset is explicitly rejected. A file that cannot be read, carries no frontmatter, or will not deduplicate or unmarshal is skipped silently and counted in no pair. A failed listing writes nothing: the previous values stay, no completion is recorded and the previous-pass state is not updated.
+
+**Recompute.** All three series are published from the existing single metrics pass (`recomputeVaultMetrics`) that the existing 5-minute metrics ticker already drives — no new ticker, no second listing and no second read of any task file. The recompute remains read-only: no pull, no scan, no vault write. The series are written by that pass only (single writer): the scan cycle, `RunCycle` and the start-up index build never write them.
+
+The dashboard panel and the alert rules live in `bborbe/nuke`; this section is the contract they consume. A change to a name, a label, the unstarted definition or the window is a cross-repo change and needs its own spec that updates this section in the same change.
+
 ## Capped-Idle Sweep
 
 A record the executor refuses forever — at its trigger cap, no live job — is parked by the sweep: `status: hold`, the assignee moved to `previous_assignee`, a `## Trigger Cap Escalation` section appended. The predicate is `isCappedIdle`, the same one the executor refuses on, so the sweep and the refusal cannot drift.
