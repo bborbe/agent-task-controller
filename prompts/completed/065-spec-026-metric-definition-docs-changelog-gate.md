@@ -1,8 +1,13 @@
 ---
-status: approved
+status: completed
 spec: [026-start-rate-time-to-drain]
+summary: Updated the time-to-drain metric definition and Help string, the controller design doc's Unstarted Queue Metrics contract, and the CHANGELOG Unreleased bullet to describe the start-rate divisor; make test and make precommit both exit 0.
+execution_id: e7b20da8-8a8c-507a-b074-b61e999fc152-exec-065-spec-026-metric-definition-docs-changelog-gate
+dark-factory-version: dev
 created: "2027-01-01T17:35:00Z"
 queued: "2027-01-01T16:38:22Z"
+started: "2027-01-01T16:44:12Z"
+completed: "2027-01-01T16:47:40Z"
 branch: dark-factory/start-rate-time-to-drain
 task: e7b20da8-8a8c-507a-b074-b61e999fc152
 ---

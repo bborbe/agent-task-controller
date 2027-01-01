@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-- feat: change `agent_controller_unstarted_time_to_drain_seconds` to divide unstarted queue depth by the start rate observed in the trailing 3600 seconds (depth × 3600 ÷ starts), replacing the completion-based divisor; a start is a record unstarted in the previous successful metrics pass that carries a non-empty `job_started_at` in this pass, attributed to the `(stage, assignee)` pair it was unstarted in, with `+Inf` when no start was observed in the window
+- feat: **unstarted time to drain now divides by the start rate: `agent_controller_unstarted_time_to_drain_seconds` is depth × 3600 ÷ starts observed in the trailing hour.** The divisor changed from completions to starts observed in the trailing 3600 seconds; a start is a record unstarted in the previous pass that carries a non-empty `job_started_at` in this pass, attributed to the previous-pass `(stage, assignee)` pair. The value is `+Inf` when depth > 0 and no start was observed in the trailing hour.
 
 ## v0.41.1
 
