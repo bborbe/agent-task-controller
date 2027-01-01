@@ -1,7 +1,10 @@
 ---
-status: approved
+status: prompted
 approved: "2027-01-01T16:16:19Z"
+generating: "2027-01-01T16:21:45Z"
+prompted: "2027-01-01T16:30:34Z"
 branch: dark-factory/start-rate-time-to-drain
+task: e7b20da8-8a8c-507a-b074-b61e999fc152
 ---
 
 ## Summary

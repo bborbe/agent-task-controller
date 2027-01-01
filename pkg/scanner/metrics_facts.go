@@ -54,18 +54,20 @@ type fileFacts struct {
 	censusOpen bool
 
 	// queuePair is the record's (stage, assignee) frontmatter values verbatim,
-	// read for every parsed record so the completion tracking added later can
-	// attribute a terminal record to the pair it completed in.
+	// read for every parsed record so start tracking can attribute a start to the
+	// pair the record was unstarted in during the previous pass.
 	queuePair unstartedPair
 
 	// taskIdentifier is the record's task_identifier frontmatter value, "" when
-	// missing or non-string. It is the identity a completion is matched on when
+	// missing or non-string. It is the identity a start is matched on when
 	// non-empty, falling back to the vault-relative path when empty.
 	taskIdentifier string
 
-	// terminal is a completed or aborted record: terminal now after open in the
-	// previous pass is one completion. "hold" is not terminal here.
-	terminal bool
+	// started is true when the record carries a non-empty job_started_at and is
+	// not on hold (status: hold). A record completed or aborted with job_started_at
+	// set is started; a record that moved to hold is not, even when job_started_at
+	// is set.
+	started bool
 
 	// unstarted is true when the record is open, carries a non-empty queued_at
 	// and has no job started (job_started_at absent, empty or whitespace-only).
@@ -101,7 +103,7 @@ func factsOf(fmMap map[string]interface{}, content []byte, updatedAt *time.Time)
 	facts := fileFacts{updatedAt: updatedAt}
 	facts.taskIdentifier = stringField(fmMap, "task_identifier")
 	status := stringField(fmMap, "status")
-	facts.terminal = status == "completed" || status == "aborted"
+	facts.started = jobStarted(fmMap) && status != "hold"
 
 	switch anchor, state := taskAgeAnchorOf(fmMap); state {
 	case taskAgeTerminal:

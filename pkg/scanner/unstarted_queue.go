@@ -10,42 +10,42 @@ import (
 	"time"
 )
 
-// unstartedCompletionWindow is the trailing window over which completions are
-// counted for the time-to-drain gauge. It is a package constant, not
-// configuration: no env var, flag or chart value sets or disables it.
-const unstartedCompletionWindow = 3600 * time.Second
+// unstartedStartWindow is the trailing window over which starts are counted for
+// the time-to-drain gauge. It is a package constant, not configuration: no env
+// var, flag or chart value sets or disables it.
+const unstartedStartWindow = 3600 * time.Second
 
-// unstartedCompletion is one observed completion: the pass clock that observed
-// the record turn terminal and the (stage, assignee) pair it completed in.
-type unstartedCompletion struct {
+// unstartedStart is one observed start: the pass clock that observed the record
+// start and the (stage, assignee) pair it was unstarted in.
+type unstartedStart struct {
 	at   time.Time
 	pair unstartedPair
 }
 
-// pruneUnstartedCompletions keeps every completion whose recorded time lies
-// within unstartedCompletionWindow before now. A future timestamp (a backwards
-// clock jump) stays in the window until the clock catches up.
-func pruneUnstartedCompletions(
-	history []unstartedCompletion,
+// pruneUnstartedStarts keeps every start whose recorded time lies within
+// unstartedStartWindow before now. A future timestamp (a backwards clock jump)
+// stays in the window until the clock catches up.
+func pruneUnstartedStarts(
+	history []unstartedStart,
 	now time.Time,
-) []unstartedCompletion {
-	kept := make([]unstartedCompletion, 0, len(history))
-	for _, completion := range history {
-		if now.Sub(completion.at) > unstartedCompletionWindow {
+) []unstartedStart {
+	kept := make([]unstartedStart, 0, len(history))
+	for _, start := range history {
+		if now.Sub(start.at) > unstartedStartWindow {
 			continue
 		}
-		kept = append(kept, completion)
+		kept = append(kept, start)
 	}
 	return kept
 }
 
-// unstartedTimeToDrain is depth × 3600 ÷ completions observed in the trailing
-// window, or +Inf when no completion was observed in the window.
-func unstartedTimeToDrain(depth int, completions int) float64 {
-	if completions <= 0 {
+// unstartedTimeToDrain is depth × 3600 ÷ starts observed in the trailing window,
+// or +Inf when no start was observed in the window.
+func unstartedTimeToDrain(depth int, starts int) float64 {
+	if starts <= 0 {
 		return math.Inf(1)
 	}
-	return float64(depth) * unstartedCompletionWindow.Seconds() / float64(completions)
+	return float64(depth) * unstartedStartWindow.Seconds() / float64(starts)
 }
 
 // unstartedPair is the label pair (stage, assignee) one unstarted-queue sample
@@ -121,14 +121,14 @@ func jobStarted(fmMap map[string]interface{}) bool {
 func (v *vaultScanner) publishUnstartedQueueCounts(
 	counts map[unstartedPair]int,
 	oldest map[unstartedPair]time.Duration,
-	completions []unstartedCompletion,
+	starts []unstartedStart,
 ) {
 	depth := v.metrics.UnstartedTasks()
 	oldestAge := v.metrics.UnstartedOldestAgeSeconds()
 	timeToDrain := v.metrics.UnstartedTimeToDrainSeconds()
 	trailing := make(map[unstartedPair]int)
-	for _, completion := range completions {
-		trailing[completion.pair]++
+	for _, start := range starts {
+		trailing[start.pair]++
 	}
 	for pair, count := range counts {
 		depth.WithLabelValues(v.vaultName, pair.stage, pair.assignee).Set(float64(count))
