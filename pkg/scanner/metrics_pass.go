@@ -116,21 +116,21 @@ func (v *vaultScanner) recomputeVaultMetrics(
 		if read {
 			readCount++
 		}
-		tally.add(relPath, facts, now, v.unstartedPreviousOpen)
+		tally.add(relPath, facts, now, v.unstartedPrevious)
 	}
 	v.metricsFacts = next
-	v.unstartedCompletions = pruneUnstartedCompletions(
-		append(v.unstartedCompletions, tally.unstartedCompletions...),
+	v.unstartedStarts = pruneUnstartedStarts(
+		append(v.unstartedStarts, tally.unstartedStarts...),
 		now,
 	)
-	v.unstartedPreviousOpen = tally.unstartedOpen
+	v.unstartedPrevious = tally.unstartedPrevious
 
 	v.publishTaskAgeCounts(tally.ageCounts, tally.oldest, v.vaultName)
 	v.publishCensusCounts(tally.censusCounts)
 	v.publishUnstartedQueueCounts(
 		tally.unstartedCounts,
 		tally.unstartedOldest,
-		v.unstartedCompletions,
+		v.unstartedStarts,
 	)
 	// Set last, and only on a completed pass: the early returns above must leave the
 	// previous value in place rather than publish 0 for a listing that never ran.
@@ -144,25 +144,28 @@ func (v *vaultScanner) recomputeVaultMetrics(
 // decisions — including the two time-dependent comparisons against `now` — live in
 // one place, beside the reason they are not cached.
 type metricsTally struct {
-	ageCounts            map[metrics.TaskAgeBucket]int
-	oldest               time.Duration
-	censusCounts         map[openTaskPair]int
-	unstartedCounts      map[unstartedPair]int
-	unstartedOldest      map[unstartedPair]time.Duration
-	unstartedOpen        map[string]struct{}
-	unstartedCompletions []unstartedCompletion
-	parkedProbes         int
-	stuckPlanning        int
-	candidates           []string
+	ageCounts         map[metrics.TaskAgeBucket]int
+	oldest            time.Duration
+	censusCounts      map[openTaskPair]int
+	unstartedCounts   map[unstartedPair]int
+	unstartedOldest   map[unstartedPair]time.Duration
+	unstartedPrevious map[string]unstartedPair
+	unstartedStarts   []unstartedStart
+	parkedProbes      int
+	stuckPlanning     int
+	candidates        []string
 }
 
 func newMetricsTally(censusCapacity, unstartedCapacity int) *metricsTally {
 	return &metricsTally{
-		ageCounts:       make(map[metrics.TaskAgeBucket]int, len(metrics.AvailableTaskAgeBuckets)),
-		censusCounts:    make(map[openTaskPair]int, censusCapacity),
-		unstartedCounts: make(map[unstartedPair]int, unstartedCapacity),
-		unstartedOldest: make(map[unstartedPair]time.Duration),
-		unstartedOpen:   make(map[string]struct{}),
+		ageCounts: make(
+			map[metrics.TaskAgeBucket]int,
+			len(metrics.AvailableTaskAgeBuckets),
+		),
+		censusCounts:      make(map[openTaskPair]int, censusCapacity),
+		unstartedCounts:   make(map[unstartedPair]int, unstartedCapacity),
+		unstartedOldest:   make(map[unstartedPair]time.Duration),
+		unstartedPrevious: make(map[string]unstartedPair),
 	}
 }
 
@@ -172,7 +175,7 @@ func (t *metricsTally) add(
 	relPath string,
 	facts fileFacts,
 	now time.Time,
-	previousOpen map[string]struct{},
+	previous map[string]unstartedPair,
 ) {
 	if facts.skipped {
 		return
@@ -215,16 +218,14 @@ func (t *metricsTally) add(
 	if identity == "" {
 		identity = relPath
 	}
-	if facts.censusOpen {
-		t.unstartedOpen[identity] = struct{}{}
+	if previousPair, wasUnstarted := previous[identity]; wasUnstarted && facts.started {
+		t.unstartedStarts = append(
+			t.unstartedStarts,
+			unstartedStart{at: now, pair: previousPair},
+		)
 	}
-	if facts.terminal {
-		if _, wasOpen := previousOpen[identity]; wasOpen {
-			t.unstartedCompletions = append(
-				t.unstartedCompletions,
-				unstartedCompletion{at: now, pair: facts.queuePair},
-			)
-		}
+	if facts.unstarted {
+		t.unstartedPrevious[identity] = facts.queuePair
 	}
 
 	// The candidate list the periodic sweep escalates. The clause is the cheap

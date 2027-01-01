@@ -539,19 +539,28 @@ var UnstartedOldestAgeSeconds = promauto.NewGaugeVec(
 
 // UnstartedTimeToDrainSeconds is the time in seconds the unstarted queue of each
 // (stage, assignee) pair of this controller's own vault will take to drain.
+// It is a level, not a counter: the value is the pair's unstarted depth times
+// 3600 divided by the number of starts observed in the trailing 3600-second
+// window; when no start was observed in that window it is +Inf. Start history
+// is in memory only and does not survive a restart.
 //
-// It is a level, not a counter: the dedicated metrics ticker recomputes it from
-// scratch on every pass and Set()s each pair's value. The value is the pair's
-// unstarted depth times 3600 divided by the number of completions observed in the
-// trailing 3600-second window; when no completion was observed in that window it
-// is +Inf. Completion history is in memory only and does not survive a restart.
-//
-// A pair that empties disappears from the exposition entirely rather than
-// lingering at 0, scoped to this controller's own vault label.
+// A start is a record unstarted in the previous successful metrics pass (open —
+// status neither completed, aborted nor hold — with queued_at present and
+// non-empty and job_started_at absent, empty or whitespace-only) that carries a
+// non-empty job_started_at in this pass. A record terminal in both passes, a
+// record unstarted in both passes and a record that moves to hold are not
+// starts; a record unstarted in the previous pass and terminal with
+// job_started_at set in this pass is one start. A start is attributed to the
+// (stage, assignee) pair the record was unstarted in (the previous pass's pair),
+// not the pair it carries when observed; records are matched across passes by
+// task_identifier when non-empty, falling back to their vault-relative path.
+// A pair that empties disappears from the exposition, deleted scoped to this
+// controller's own vault label. A failed listing writes nothing: the previous
+// values stay, no start is recorded and the previous-pass state is not updated.
 var UnstartedTimeToDrainSeconds = promauto.NewGaugeVec(
 	prometheus.GaugeOpts{
 		Name: "agent_controller_unstarted_time_to_drain_seconds",
-		Help: "Time in seconds to drain the unstarted queue per (stage, assignee) pair, by vault: depth * 3600 / completions in the trailing hour, or +Inf when none.",
+		Help: "Time in seconds to drain the unstarted queue per (stage, assignee) pair, by vault: depth * 3600 / starts in the trailing hour, or +Inf when none.",
 	},
 	[]string{"vault", "stage", "assignee"},
 )

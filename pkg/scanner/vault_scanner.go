@@ -162,16 +162,18 @@ type vaultScanner struct {
 	// expiry); production leaves it nil and the pass reads time.Now() once per pass.
 	nowFunc func() time.Time
 
-	// unstartedPreviousOpen is the set of record identities (task_identifier when
-	// non-empty, else vault-relative path) that were open in the previous successful
-	// metrics pass. A record terminal now and present here is one completion. Nil
-	// until the first successful pass. Single-goroutine.
-	unstartedPreviousOpen map[string]struct{}
+	// unstartedPrevious maps a record identity (task_identifier when non-empty,
+	// else vault-relative path) to the (stage, assignee) pair the record was
+	// unstarted in during the previous successful metrics pass. A record that was
+	// unstarted in the previous pass and carries a non-empty job_started_at in this
+	// pass is one start, attributed to the previous pass's pair. Nil until the
+	// first successful pass. Single-goroutine.
+	unstartedPrevious map[string]unstartedPair
 
-	// unstartedCompletions is the in-memory trailing completion history, pruned to
-	// unstartedCompletionWindow on every successful pass. It does not survive a
-	// restart. Single-goroutine.
-	unstartedCompletions []unstartedCompletion
+	// unstartedStarts is the in-memory trailing start history, pruned to
+	// unstartedStartWindow on every successful pass. It does not survive a restart.
+	// Single-goroutine.
+	unstartedStarts []unstartedStart
 
 	// metricsFacts caches one file's time-independent classification, keyed by
 	// vault-relative path, so the metrics pass re-reads only files whose listing
