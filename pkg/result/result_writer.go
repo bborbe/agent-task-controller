@@ -1335,6 +1335,52 @@ var spawnMarkerFields = []string{
 	"claude_session_id",
 }
 
+// applySessionHostGuard takes claude_session_host from the side whose
+// claude_session_id won the merge, so the host never describes another session's
+// id. A pinned on-disk id keeps the on-disk host; when that host is unknown, an
+// incoming host is accepted only from a payload naming the same id. Without an
+// on-disk id the incoming pair is taken as a whole. A host without an id is dropped.
+func applySessionHostGuard(
+	existing, incoming, merged lib.TaskFrontmatter,
+	decisions []GuardDecision,
+) []GuardDecision {
+	const idKey, hostKey = "claude_session_id", "claude_session_host"
+
+	diskHost, incomingHost := nonBlankValue(existing, hostKey), nonBlankValue(incoming, hostKey)
+	diskID, incomingID := nonBlankValue(existing, idKey), nonBlankValue(incoming, idKey)
+
+	host := diskHost
+	switch {
+	case diskID == nil && incomingID == nil:
+		host = nil
+	case diskID == nil:
+		host = incomingHost
+	case diskHost == nil && FrontmatterValueEqual(diskID, incomingID):
+		host = incomingHost
+	}
+	if host == nil {
+		delete(merged, hostKey)
+	} else {
+		merged[hostKey] = host
+	}
+	if incomingHost != nil && !FrontmatterValueEqual(host, incomingHost) {
+		decisions = append(
+			decisions,
+			GuardDecision{Field: hostKey, Kept: host, Rejected: incomingHost},
+		)
+	}
+	return decisions
+}
+
+// nonBlankValue returns the value of key, or nil when it is absent or blank.
+func nonBlankValue(frontmatter lib.TaskFrontmatter, key string) any {
+	value := frontmatter[key]
+	if isBlankFrontmatterValue(value) {
+		return nil
+	}
+	return value
+}
+
 // isBlankFrontmatterValue reports whether a decoded frontmatter value is an empty
 // string. A non-string value is never blank: only the string form can be "".
 func isBlankFrontmatterValue(v any) bool {
@@ -1513,6 +1559,7 @@ func MergeFrontmatter(
 	}
 
 	decisions = applySpawnMarkerGuard(existing, incoming, merged, decisions)
+	decisions = applySessionHostGuard(existing, incoming, merged, decisions)
 
 	// Terminal on-disk status is pinned: the on-disk status value is kept and the
 	// incoming status is discarded. Terminal is decided by the normalizing Status()

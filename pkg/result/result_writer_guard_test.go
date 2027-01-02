@@ -667,4 +667,47 @@ var _ = Describe("MergeFrontmatter", func() {
 			Expect(decisions).To(HaveLen(2))
 		},
 	)
+
+	DescribeTable("claude_session_host follows the claude_session_id that wins",
+		func(existing, incoming lib.TaskFrontmatter, expectedHost any, expectedDecisions int) {
+			merged, decisions := result.MergeFrontmatter(existing, incoming)
+			if expectedHost == nil {
+				Expect(merged).NotTo(HaveKey("claude_session_host"))
+			} else {
+				Expect(merged["claude_session_host"]).To(Equal(expectedHost))
+			}
+			Expect(decisions).To(HaveLen(expectedDecisions))
+		},
+		Entry("first spawn: takes the incoming pair",
+			lib.TaskFrontmatter{"claude_session_id": ""},
+			lib.TaskFrontmatter{
+				"claude_session_id":   "new",
+				"claude_session_host": "k8s/nukedev",
+			},
+			"k8s/nukedev", 0),
+		Entry("first spawn without a host: drops a stray on-disk host",
+			lib.TaskFrontmatter{"claude_session_host": "burn"},
+			lib.TaskFrontmatter{"claude_session_id": "new"},
+			nil, 0),
+		Entry("stale payload with another id: keeps the on-disk pair",
+			lib.TaskFrontmatter{"claude_session_id": "disk", "claude_session_host": "burn"},
+			lib.TaskFrontmatter{"claude_session_id": "old", "claude_session_host": "k8s/nukedev"},
+			"burn", 2),
+		Entry("stale payload with another id: keeps an unknown on-disk host unknown",
+			lib.TaskFrontmatter{"claude_session_id": "disk"},
+			lib.TaskFrontmatter{"claude_session_id": "old", "claude_session_host": "k8s/nukedev"},
+			nil, 2),
+		Entry("same id: fills an unknown on-disk host",
+			lib.TaskFrontmatter{"claude_session_id": "same"},
+			lib.TaskFrontmatter{"claude_session_id": "same", "claude_session_host": "k8s/nukedev"},
+			"k8s/nukedev", 0),
+		Entry("payload without the pair: keeps the on-disk host",
+			lib.TaskFrontmatter{"claude_session_id": "disk", "claude_session_host": "burn"},
+			lib.TaskFrontmatter{"status": "in_progress"},
+			"burn", 0),
+		Entry("host without any id: is dropped",
+			lib.TaskFrontmatter{"status": "in_progress"},
+			lib.TaskFrontmatter{"claude_session_host": "k8s/nukedev"},
+			nil, 1),
+	)
 })

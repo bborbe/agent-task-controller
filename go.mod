@@ -8,7 +8,7 @@ replace (
 
 require (
 	github.com/IBM/sarama v1.62.0
-	github.com/bborbe/agent v0.159.1
+	github.com/bborbe/agent v0.160.0
 	github.com/bborbe/argument/v2 v2.13.16
 	github.com/bborbe/boltkv v1.18.4
 	github.com/bborbe/cqrs v0.6.22
@@ -16,20 +16,20 @@ require (
 	github.com/bborbe/http v1.29.4
 	github.com/bborbe/kafka v1.31.1
 	github.com/bborbe/kv v1.21.35
-	github.com/bborbe/log v1.7.13
+	github.com/bborbe/log v1.7.14
 	github.com/bborbe/metrics v0.6.19
 	github.com/bborbe/notification v0.7.15
 	github.com/bborbe/run v1.13.4
 	github.com/bborbe/sentry v1.11.5
 	github.com/bborbe/service v1.12.6
-	github.com/bborbe/time v1.27.33
+	github.com/bborbe/time v1.27.34
 	github.com/bborbe/validation v1.5.16
-	github.com/bborbe/vault v0.13.1
+	github.com/bborbe/vault v0.13.3
 	github.com/golang/glog v1.2.5
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/mux v1.8.1
-	github.com/onsi/ginkgo/v2 v2.41.1
-	github.com/onsi/gomega v1.47.7
+	github.com/onsi/ginkgo/v2 v2.41.2
+	github.com/onsi/gomega v1.47.8
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	go.etcd.io/bbolt v1.5.1
@@ -38,9 +38,9 @@ require (
 
 require (
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
-	github.com/bborbe/collection v1.21.12 // indirect
-	github.com/bborbe/k8s v1.17.3 // indirect
-	github.com/bborbe/math v1.4.24 // indirect
+	github.com/bborbe/collection v1.21.13 // indirect
+	github.com/bborbe/k8s v1.17.4 // indirect
+	github.com/bborbe/math v1.4.25 // indirect
 	github.com/bborbe/parse v1.12.13 // indirect
 	github.com/bborbe/strimzi v1.9.5 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
@@ -53,9 +53,9 @@ require (
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-openapi/jsonpointer v1.0.6 // indirect
 	github.com/go-openapi/jsonreference v1.0.5 // indirect
-	github.com/go-openapi/swag/jsonutils v0.32.0 // indirect
-	github.com/go-openapi/swag/pools v0.32.0 // indirect
-	github.com/go-openapi/swag/typeutils v0.32.0 // indirect
+	github.com/go-openapi/swag/jsonutils v0.33.0 // indirect
+	github.com/go-openapi/swag/pools v0.33.0 // indirect
+	github.com/go-openapi/swag/typeutils v0.33.0 // indirect
 	github.com/go-task/slim-sprig/v3 v3.0.0 // indirect
 	github.com/google/gnostic-models v0.7.3 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
