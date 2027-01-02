@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- feat: accept `claude_session_host` (the machine or cluster that created `claude_session_id`) in task writes by updating github.com/bborbe/agent to v0.160.0; the result merge takes the host from the side whose session id wins, so a stale payload cannot attach its host to another session's id
+
 ## v0.42.0
 
 - feat: **unstarted time to drain now divides by the start rate: `agent_controller_unstarted_time_to_drain_seconds` is depth × 3600 ÷ starts observed in the trailing hour.** The divisor changed from completions to starts observed in the trailing 3600 seconds; a start is a record unstarted in the previous pass that carries a non-empty `job_started_at` in this pass, attributed to the previous-pass `(stage, assignee)` pair. The value is `+Inf` when depth > 0 and no start was observed in the trailing hour.
