@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.43.0
 
 - feat: accept `claude_session_host` (the machine or cluster that created `claude_session_id`) in task writes by updating github.com/bborbe/agent to v0.160.0; the result merge takes the host from the side whose session id wins, so a stale payload cannot attach its host to another session's id
 
